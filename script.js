@@ -88,6 +88,88 @@ function formatarMoeda(valor) {
   });
 }
 
+
+/* =====================================================
+   CORREÇÕES DA CÓPIA SEGURA (itens 1 a 12 da lista)
+   Funções puras, para as contas ficarem claras e testáveis.
+   ===================================================== */
+
+// B10: valor vazio ou inválido vira 0, nunca NaN na tela.
+function numeroSeguro(valor) {
+  const numero = Number(valor);
+  return Number.isFinite(numero) ? numero : 0;
+}
+
+// B12: chave de data no fuso local (Brasil), não em UTC.
+function chaveDataLocal(data) {
+  const d = new Date(data);
+  return d.getFullYear() + "-" +
+    String(d.getMonth() + 1).padStart(2, "0") + "-" +
+    String(d.getDate()).padStart(2, "0");
+}
+
+// A2/A3: dias que restam na semana (segunda a domingo), contando hoje.
+function diasRestantesNaSemana(hoje) {
+  const dia = (hoje || new Date()).getDay(); // 0=domingo ... 6=sábado
+  return dia === 0 ? 1 : 8 - dia;
+}
+
+// A1: projeção do mês realista. Em vez de supor que o motorista roda
+// todos os dias do mês, usa a frequência real dele até aqui:
+// dias previstos no mês = frequência de dias rodados x dias do mês.
+function projecaoMesRealista(totalAtual, diasTrabalhados, diasDecorridos, diasNoMes) {
+  if (!diasTrabalhados || diasTrabalhados <= 0) return 0;
+  const mediaDiaria = totalAtual / diasTrabalhados;
+  const frequencia = Math.min(1, diasTrabalhados / Math.max(1, diasDecorridos));
+  const diasPrevistos = Math.min(
+    diasNoMes,
+    Math.max(diasTrabalhados, Math.round(frequencia * diasNoMes))
+  );
+  return Math.max(totalAtual, mediaDiaria * diasPrevistos);
+}
+
+// A4: maior sequência de dias seguidos (consecutivos) numa lista de datas.
+function maiorSequenciaDias(datas) {
+  const unicas = [...new Set((datas || []).filter(Boolean))].sort();
+  let maior = 0, atual = 0, anterior = null;
+  for (const chave of unicas) {
+    const dia = new Date(chave + "T00:00:00");
+    if (anterior && Math.round((dia - anterior) / 86400000) === 1) {
+      atual += 1;
+    } else {
+      atual = 1;
+    }
+    maior = Math.max(maior, atual);
+    anterior = dia;
+  }
+  return maior;
+}
+
+// A6: selo de lucro pode ficar negativo quando há prejuízo.
+function seloLucroPercentual(percentualGastos) {
+  return 100 - numeroSeguro(percentualGastos);
+}
+
+// B9: corridas precisam ser número inteiro maior ou igual a zero.
+function corridasValidas(valor) {
+  if (valor === "" || valor === null || valor === undefined) return true;
+  const numero = Number(valor);
+  return Number.isFinite(numero) && numero >= 0 && Number.isInteger(numero);
+}
+
+// B11: jornada manual pode virar a noite (ex.: 22h às 2h = 4h).
+// Retorna a data de fim ajustada, ou null se for inválida (igual ou > 16h).
+function ajustarFimJornadaManual(inicio, fim) {
+  const fimAjustado = new Date(fim);
+  if (fimAjustado.getTime() === inicio.getTime()) return null;
+  if (fimAjustado < inicio) {
+    fimAjustado.setDate(fimAjustado.getDate() + 1);
+  }
+  const duracaoHoras = (fimAjustado - inicio) / 3600000;
+  if (!(duracaoHoras > 0) || duracaoHoras > 16) return null;
+  return fimAjustado;
+}
+
 function usuarioEhAdmin() {
   return (
     dadosUsuario &&
@@ -372,13 +454,13 @@ if (!mapa[chave]) {
 };
     }
 
-    mapa[chave].valor += Number(item.valor);
+    mapa[chave].valor += numeroSeguro(item.valor);
     mapa[chave].corridas += Number(item.corridas || 0);
 
     mapa[chave].historico.push({
       id: item.id,
       data: item.data,
-      valor: Number(item.valor),
+      valor: numeroSeguro(item.valor),
       corridas: Number(item.corridas || 0)
     });
   });
@@ -445,7 +527,7 @@ let emailsGrupo = membrosGrupo.map(m => m.email);
     );
 
     let total = minhas.reduce(
-      (soma, item) => soma + Number(item.valor),
+      (soma, item) => soma + numeroSeguro(item.valor),
       0
     );
     console.log("Total:", total);
@@ -530,6 +612,12 @@ async function adicionar() {
 
   if (valor <= 0 || !data) {
     alert("Preencha valor e data");
+    return;
+  }
+
+  // B9: corridas nunca negativas nem quebradas.
+  if (!corridasValidas(document.getElementById("corridas").value)) {
+    alert("O número de corridas precisa ser inteiro e maior ou igual a zero");
     return;
   }
 
@@ -860,10 +948,9 @@ function atualizarMetaReal() {
 
   let diaSemana = hoje.getDay();
 
+  // A3: conta hoje e todos os dias até domingo.
   let diasRestantes =
-    diaSemana === 0
-      ? 1
-      : 7 - diaSemana;
+    diasRestantesNaSemana(hoje);
 
   let porDia =
     faltam /
@@ -977,7 +1064,7 @@ function atualizarPiorDia() {
         mapa[item.data] = { valor: 0 };
       }
 
-      mapa[item.data].valor += Number(item.valor);
+      mapa[item.data].valor += numeroSeguro(item.valor);
     });
 
   let piorData = null;
@@ -1034,7 +1121,7 @@ function atualizarFechamentoMensal() {
   });
 
   let totalMes = minhasMes.reduce(
-    (soma, item) => soma + Number(item.valor),
+    (soma, item) => soma + numeroSeguro(item.valor),
     0
   );
 
@@ -1060,7 +1147,7 @@ function atualizarFechamentoMensal() {
       mapaDias[item.data] = 0;
     }
 
-    mapaDias[item.data] += Number(item.valor);
+    mapaDias[item.data] += numeroSeguro(item.valor);
   });
 
   let melhorDia = "-";
@@ -1727,10 +1814,14 @@ async function adicionarJornadaManual(data, horaInicio, horaFim) {
   try {
 
     const inicio = new Date(`${data}T${horaInicio}:00`);
-    const fim = new Date(`${data}T${horaFim}:00`);
+    // B11: permite virar a noite, ex.: 22h às 2h.
+    const fim = ajustarFimJornadaManual(
+      inicio,
+      new Date(`${data}T${horaFim}:00`)
+    );
 
-    if (fim <= inicio) {
-      alert("O horário de fim precisa ser maior que o horário de início.");
+    if (!fim) {
+      alert("Confira os horários: a jornada precisa ter mais de 0 e no máximo 16 horas.");
       return;
     }
 
@@ -1831,15 +1922,18 @@ async function salvarJornadaManualHistorico() {
         `${data}T${inicio}:00`
       );
 
-    const fimData =
+    // B11: permite virar a noite, ex.: 22h às 2h.
+    const fimData = ajustarFimJornadaManual(
+      inicioData,
       new Date(
         `${data}T${fim}:00`
-      );
+      )
+    );
 
-    if (fimData <= inicioData) {
+    if (!fimData) {
 
       alert(
-        "O horário final precisa ser maior que o inicial."
+        "Confira os horários: a jornada precisa ter mais de 0 e no máximo 16 horas."
       );
 
       return;
@@ -2870,7 +2964,7 @@ let corridasMes = corridasFirebase.filter(item => {
   corridasMes.sort((a, b) => new Date(b.data) - new Date(a.data));
 
   corridasMes.forEach(item => {
-    total += Number(item.valor);
+    total += numeroSeguro(item.valor);
 
     lista.innerHTML += `
       <li>
@@ -2976,8 +3070,14 @@ let tendenciaEl =
       0
     ).getDate();
 
+  // A1: projeção realista, pela frequência de dias rodados.
   let projecao =
-    mediaDiaria * diasNoMes;
+    projecaoMesRealista(
+      totalAtual,
+      diasTrabalhados.size,
+      hoje.getDate(),
+      diasNoMes
+    );
 
   let tendencia = 0;
 
@@ -3049,7 +3149,7 @@ function atualizarRecordes() {
 
     let chaveDia = item.data;
     let inicioSemana = obterInicioSemana(dataObj);
-    let chaveSemana = inicioSemana.toISOString().slice(0, 10);
+    let chaveSemana = chaveDataLocal(inicioSemana);
     let chaveMes = `${dataObj.getFullYear()}-${String(dataObj.getMonth() + 1).padStart(2, "0")}`;
 
     if (!dias[chaveDia]) dias[chaveDia] = { total: 0, corridas: 0 };
@@ -4289,7 +4389,7 @@ function atualizarHallFama() {
   obterInicioSemana(
     new Date(item.data + "T00:00:00")
   );
-    let chaveSemana = inicio.toISOString().split("T")[0];
+    let chaveSemana = chaveDataLocal(inicio);
 
     if (!semanas[chaveSemana]) {
       semanas[chaveSemana] = [];
@@ -4659,7 +4759,7 @@ function atualizarMetricas() {
   );
 
   let totalSemanaValor = minhasSemana.reduce(
-    (soma, item) => soma + Number(item.valor),
+    (soma, item) => soma + numeroSeguro(item.valor),
     0
   );
 
@@ -4689,7 +4789,7 @@ function atualizarMetricas() {
   });
 
   let totalMesValor = minhasMes.reduce(
-    (soma, item) => soma + Number(item.valor),
+    (soma, item) => soma + numeroSeguro(item.valor),
     0
   );
   let metaDesafioCorridas = 50;
@@ -4722,8 +4822,15 @@ let projecaoSemana =
 let projecaoStatus =
   document.getElementById("projecaoStatus");
 
-let diasRestantes =
-  Math.max(0, 7 - diasTrabalhadosSemana);
+// A2: dias que faltam no calendário até domingo, sem contar hoje
+// se o motorista já lançou hoje (hoje já está no total).
+let trabalhouHojeSemana = minhasSemana.some(
+  item => item.data === chaveDataLocal(new Date())
+);
+let diasRestantes = Math.max(
+  0,
+  diasRestantesNaSemana(new Date()) - (trabalhouHojeSemana ? 1 : 0)
+);
 
 let projecaoFinal =
   totalSemanaValor +
@@ -4838,15 +4945,15 @@ if (porcentagemDesafioDias) {
 }
   let totalUber = minhasSemana
   .filter(item => item.origem === "Uber")
-  .reduce((soma, item) => soma + Number(item.valor), 0);
+  .reduce((soma, item) => soma + numeroSeguro(item.valor), 0);
 
 let total99 = minhasSemana
   .filter(item => item.origem === "99")
-  .reduce((soma, item) => soma + Number(item.valor), 0);
+  .reduce((soma, item) => soma + numeroSeguro(item.valor), 0);
 
 let totalParticular = minhasSemana
   .filter(item => item.origem === "Particular")
-  .reduce((soma, item) => soma + Number(item.valor), 0);
+  .reduce((soma, item) => soma + numeroSeguro(item.valor), 0);
   console.log(
   minhasSemana.map(item => ({
     origem: item.origem,
@@ -4880,10 +4987,9 @@ let metaSemanal = Number((dadosUsuario && dadosUsuario.metaSemanal) || 0);
 let progressoMeta = 0;
 
 if (metaSemanal > 0) {
-  progressoMeta = Math.min(
-    100,
-    Math.round((totalSemanaValor / metaSemanal) * 100)
-  );
+  // A5: sem teto aqui, para o título de 120% ser alcançável.
+  progressoMeta =
+    Math.round((totalSemanaValor / metaSemanal) * 100);
 }
 
 if (homeTotal) homeTotal.innerText = formatarMoeda(totalSemanaValor);
@@ -4962,9 +5068,10 @@ let corridasMes = minhasMes.reduce(
   0
 );
 
-let diasMes = new Set(
+// A4: sequência de dias seguidos no mês, não só dias rodados.
+let diasMes = maiorSequenciaDias(
   minhasMes.map(item => item.data)
-).size;
+);
 
 // 🔥 Consistência
 let tituloConsistencia = "Em progresso";
@@ -5163,7 +5270,7 @@ if (cardsConquista[3]) {
 }
 
 if (barraMetaHome)
-  barraMetaHome.style.width = `${progressoMeta}%`;
+  barraMetaHome.style.width = `${Math.min(100, progressoMeta)}%`;
 
 if (metaHomeValor)
   metaHomeValor.innerText = formatarMoeda(metaSemanal);
@@ -6758,7 +6865,7 @@ if (ehMesAtual) {
       obterInicioSemana(data);
 
     let chaveSemana =
-      inicioSemana.toISOString().slice(0, 10);
+      chaveDataLocal(inicioSemana);
 
     if (!semanas[chaveSemana]) {
       semanas[chaveSemana] = {
@@ -7360,9 +7467,9 @@ function pesquisarSemanaHistorico() {
       <h2>${formatarMoeda(total)}</h2>
 
       <p>
-        ${formatarData(inicioSemana.toISOString().slice(0, 10))}
+        ${formatarData(chaveDataLocal(inicioSemana))}
         até
-        ${formatarData(fimSemana.toISOString().slice(0, 10))}
+        ${formatarData(chaveDataLocal(fimSemana))}
       </p>
 
       <p>🚗 Corridas: ${corridas}</p>
@@ -10623,14 +10730,18 @@ const nomesCategoriasGastos = {
 };
 
   gastosFiltrados.forEach(gasto => {
-    if (totais[gasto.categoria] !== undefined) {
-      totais[gasto.categoria] += Number(gasto.valor || 0);
-    }
+    // A7: categoria desconhecida entra em "outros", nada some.
+    let categoria =
+      totais[gasto.categoria] !== undefined
+        ? gasto.categoria
+        : "outros";
+    totais[categoria] += numeroSeguro(gasto.valor);
   });
 
+ // A7: total direto da lista de gastos do período.
  let totalGastos =
-  Object.values(totais).reduce(
-    (soma, valor) => soma + valor,
+  gastosFiltrados.reduce(
+    (soma, gasto) => soma + numeroSeguro(gasto.valor),
     0
   );
 
@@ -10850,8 +10961,20 @@ insightEconomia.innerHTML =
   }
   if (lucroPercentualSelo) {
   lucroPercentualSelo.innerText =
-    `${Math.max(0, 100 - percentualGastos)}%`;
+    `${seloLucroPercentual(percentualGastos)}%`;
 }
+// A8: título do fechamento acompanha o período escolhido.
+let tituloFechamento =
+  document.getElementById("tituloFechamento");
+if (tituloFechamento) {
+  tituloFechamento.innerText =
+    periodo === "semana"
+      ? "📅 Fechamento da Semana"
+      : periodo === "todos"
+        ? "📅 Fechamento Geral"
+        : "📅 Fechamento do Mês";
+}
+
 let fechamentoGastoFaturamento =
   document.getElementById(
     "fechamentoGastoFaturamento"
