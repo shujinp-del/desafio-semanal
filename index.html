@@ -81,11 +81,21 @@
       🏆 MELHOR DA SEMANA
     </div>
 
-    <h1 id="homeTotal">
+    <!-- TELA: valor de hoje em destaque; a semana continua
+         visível logo abaixo, junto do percentual da meta. -->
+    <div class="tela-hoje-rotulo">
+      HOJE
+    </div>
+
+    <h1 id="homeTotal" class="tela-hoje-valor">
       R$ 0,00
     </h1>
 
     <div class="home-v3-meta-status">
+      <span id="semanaHomeValor">
+        Semana: R$ 0,00
+      </span>
+      •
       <span id="statusMetaHome">
         0%
       </span>
@@ -106,9 +116,9 @@
       </span>
 
       <span>
-        Faltam
+        <!-- TELA: a frase completa já vem do script, sem repetir "Faltam". -->
         <strong id="faltamMetaHome">
-          R$ 0,00
+          Faltam R$ 0,00 para sua meta
         </strong>
       </span>
 
@@ -120,6 +130,23 @@
 
   </div>
 
+
+  <!-- TELA: sobrou de verdade na semana (faturamento menos
+       gastos da semana; custos fixos não entram, decisão do
+       Andre) e botão grande para lançar o dia. O restante da
+       tela continua exatamente onde estava. -->
+  <div class="tela-sobrou-card" id="sobrouVerdadeCard">
+    <small>SOBROU DE VERDADE</small>
+    <strong id="sobrouVerdadeHome">R$ 0,00</strong>
+    <p>depois dos gastos da semana</p>
+  </div>
+
+  <button
+    type="button"
+    class="tela-lancar-dia"
+    onclick="abrirTela('novaCorridaTela')">
+    ＋ Lançar meu dia
+  </button>
 
   <!-- RESUMO RÁPIDO -->
   <div class="home-v3-resumo">

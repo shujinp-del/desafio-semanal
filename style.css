@@ -8150,3 +8150,102 @@ background:linear-gradient(
   opacity: .75;
   font-size: 12px;
 }
+
+/* =====================================================
+   TELA: tela inicial aprimorada mantendo o design atual
+   HOJE em destaque no cartão laranja, cartão "Sobrou de
+   verdade" e botão grande "Lançar meu dia". Cores, cartões
+   e menu são os mesmos de hoje; nada mudou de lugar.
+   ===================================================== */
+
+.tela-hoje-rotulo {
+  position: relative;
+  z-index: 2;
+  margin-top: 14px;
+  font-size: .78rem;
+  font-weight: 900;
+  letter-spacing: 1.2px;
+  opacity: .92;
+}
+
+.home-v3-hero h1.tela-hoje-valor {
+  margin-top: 2px;
+}
+
+.home-v3-meta-status {
+  flex-wrap: wrap;
+}
+
+.tela-sobrou-card {
+  margin-bottom: 12px;
+  padding: 18px;
+  border-radius: 24px;
+  background:
+    radial-gradient(
+      circle at left,
+      rgba(16,185,129,.14),
+      transparent 38%
+    ),
+    linear-gradient(145deg, #191919, #0c0c0c);
+  border: 1px solid rgba(43,227,157,.45);
+  box-shadow: 0 12px 25px rgba(0,0,0,.20);
+}
+
+.tela-sobrou-card small {
+  display: block;
+  color: #929292;
+  font-size: .72rem;
+  font-weight: 900;
+  letter-spacing: 1px;
+  margin-bottom: 6px;
+}
+
+.tela-sobrou-card strong {
+  display: block;
+  color: #2be39d;
+  font-size: 2rem;
+  line-height: 1.05;
+  letter-spacing: -.5px;
+  overflow-wrap: anywhere;
+}
+
+.tela-sobrou-card p {
+  margin: 6px 0 0;
+  color: #b8b8b8;
+  font-size: .82rem;
+}
+
+/* TELA: prejuízo aparece em vermelho, sem esconder */
+.tela-sobrou-card.tela-sobrou-negativo {
+  border-color: rgba(255,82,82,.55);
+  background:
+    radial-gradient(
+      circle at left,
+      rgba(255,82,82,.14),
+      transparent 38%
+    ),
+    linear-gradient(145deg, #191919, #0c0c0c);
+}
+
+.tela-sobrou-card.tela-sobrou-negativo strong {
+  color: #ff6b6b;
+}
+
+.tela-lancar-dia {
+  display: block;
+  width: 100%;
+  margin: 0 0 16px;
+  padding: 17px 18px;
+  border: none;
+  border-radius: 20px;
+  background: linear-gradient(135deg, #ff9d00, #ff6700 58%, #ff5200);
+  box-shadow: 0 14px 30px rgba(255,106,0,.25);
+  color: #fff;
+  font-size: 1.05rem;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.tela-lancar-dia:active {
+  transform: scale(.99);
+}

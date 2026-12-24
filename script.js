@@ -215,6 +215,15 @@ function seloLucroPercentual(percentualGastos) {
   return 100 - numeroSeguro(percentualGastos);
 }
 
+// TELA: sobrou de verdade na semana = faturamento da semana
+// menos gastos da semana (mesma conta do lucro líquido).
+// Custos fixos NÃO entram: são lembrança de pagamento em aba
+// separada, decisão do Andre. Valor vazio/inválido vira 0,
+// nunca NaN; resultado negativo aparece, não é escondido.
+function calcularSobrouVerdade(faturamentoSemana, gastosSemana) {
+  return numeroSeguro(faturamentoSemana) - numeroSeguro(gastosSemana);
+}
+
 // B9: corridas precisam ser número inteiro maior ou igual a zero.
 function corridasValidas(valor) {
   if (valor === "" || valor === null || valor === undefined) return true;
@@ -3739,7 +3748,28 @@ function atualizarMetricas() {
     (soma, item) => soma + Number(item.corridas || 0),
     0
   );
-  
+
+  // TELA: valor de hoje para o destaque do cartão principal.
+  // Sem lançamento hoje, fica R$ 0,00 (nunca NaN).
+  let totalHojeValor = minhasSemana
+    .filter(item => item.data === chaveDataLocal(new Date()))
+    .reduce((soma, item) => soma + numeroSeguro(item.valor), 0);
+
+  // TELA: gastos da semana do próprio usuário, mesma base da
+  // aba de gastos. Custos fixos ficam fora (decisão do Andre).
+  let gastosSemanaValor = (gastosFirebase || [])
+    .filter(item =>
+      item &&
+      (!item.uid || item.uid === usuarioAtual.uid) &&
+      estaNaSemanaAtual(item.data)
+    )
+    .reduce((soma, item) => soma + numeroSeguro(item.valor), 0);
+
+  let sobrouVerdadeValor = calcularSobrouVerdade(
+    totalSemanaValor,
+    gastosSemanaValor
+  );
+
 
   let hoje = new Date();
   let mesAtual = hoje.getMonth();
@@ -3981,7 +4011,29 @@ if (metaSemanal > 0) {
     Math.round((totalSemanaValor / metaSemanal) * 100);
 }
 
-if (homeTotal) homeTotal.innerText = formatarMoeda(totalSemanaValor);
+// TELA: destaque do cartão principal é o valor de HOJE;
+// o total da semana continua visível na linha da meta.
+if (homeTotal) homeTotal.innerText = formatarMoeda(totalHojeValor);
+
+let semanaHomeValor = document.getElementById("semanaHomeValor");
+if (semanaHomeValor) {
+  semanaHomeValor.innerText =
+    `Semana: ${formatarMoeda(totalSemanaValor)}`;
+}
+
+// TELA: cartão "Sobrou de verdade"; negativo em vermelho,
+// sem esconder o prejuízo.
+let sobrouVerdadeHome = document.getElementById("sobrouVerdadeHome");
+let sobrouVerdadeCard = document.getElementById("sobrouVerdadeCard");
+if (sobrouVerdadeHome) {
+  sobrouVerdadeHome.innerText = formatarMoeda(sobrouVerdadeValor);
+}
+if (sobrouVerdadeCard) {
+  sobrouVerdadeCard.classList.toggle(
+    "tela-sobrou-negativo",
+    sobrouVerdadeValor < 0
+  );
+}
 if (homeMensal) homeMensal.innerText = formatarMoeda(totalMesValor);
 if (totalSemana) totalSemana.innerText = formatarMoeda(totalSemanaValor);
 if (totalCorridas) totalCorridas.innerText = corridasSemana;
@@ -8117,6 +8169,9 @@ async function carregarGastosFirebase() {
     atualizarGastos();
     // G9: gasto novo pode disparar (ou limpar) o alerta da home.
     atualizarAvisosHome();
+    // TELA: com os gastos carregados, o "Sobrou de verdade"
+    // da home usa o valor certo (sem esperar outra atualização).
+    atualizarMetricas();
 
   } catch (erro) {
 
