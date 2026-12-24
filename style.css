@@ -8249,3 +8249,10 @@ background:linear-gradient(
 .tela-lancar-dia:active {
   transform: scale(.99);
 }
+
+/* TELA-FIX: reforço do cartão "Sobrou de verdade" — classe do
+   HTML (tela-sobrou-card) e este CSS precisam andar juntos;
+   o HTML também traz o estilo essencial embutido. */
+.tela-sobrou-card {
+  display: block;
+}

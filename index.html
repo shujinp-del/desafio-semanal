@@ -5,8 +5,23 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>MMS - O Melhor da Semana</title>
 
-  <link rel="stylesheet" href="style.css">
+  <!-- TELA-FIX: versão no endereço força script e estilo novos
+       juntos com este HTML, sem mistura com cache antigo. -->
+  <link rel="stylesheet" href="style.css?v=mms-v8">
   <link rel="manifest" href="manifest.json">
+  <style>
+    /* TELA-FIX: estilo essencial da tela inicial já no HTML,
+       para o cartão nunca aparecer sem estilo se o CSS
+       externo atrasar ou vier de cache antigo. */
+    .tela-hoje-rotulo{position:relative;z-index:2;margin-top:14px;font-size:.78rem;font-weight:900;letter-spacing:1.2px;opacity:.92}
+    .tela-sobrou-card{display:block;margin-bottom:12px;padding:18px;border-radius:24px;background:linear-gradient(145deg,#191919,#0c0c0c);border:1px solid rgba(43,227,157,.45);box-shadow:0 12px 25px rgba(0,0,0,.20)}
+    .tela-sobrou-card small{display:block;color:#929292;font-size:.72rem;font-weight:900;letter-spacing:1px;margin-bottom:6px}
+    .tela-sobrou-card strong{display:block;color:#2be39d;font-size:2rem;line-height:1.05}
+    .tela-sobrou-card p{margin:6px 0 0;color:#b8b8b8;font-size:.82rem}
+    .tela-sobrou-card.tela-sobrou-negativo{border-color:rgba(255,82,82,.55)}
+    .tela-sobrou-card.tela-sobrou-negativo strong{color:#ff6b6b}
+    .tela-lancar-dia{display:block;width:100%;margin:0 0 16px;padding:17px 18px;border:none;border-radius:20px;background:linear-gradient(135deg,#ff9d00,#ff6700 58%,#ff5200);color:#fff;font-size:1.05rem;font-weight:900;cursor:pointer}
+  </style>
   <meta name="theme-color" content="#ff7a18">
 </head>
 
@@ -87,7 +102,10 @@
       HOJE
     </div>
 
-    <h1 id="homeTotal" class="tela-hoje-valor">
+    <!-- TELA-FIX: id próprio do HOJE. O id antigo (homeTotal)
+         era o total da semana no script velho; reutilizá-lo
+         fazia script antigo em cache escrever a semana aqui. -->
+    <h1 id="hojeHomeValor" class="tela-hoje-valor">
       R$ 0,00
     </h1>
 
@@ -2153,7 +2171,7 @@ Sua coleção de medalhas e pódios conquistados no MMS.
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <script type="module" src="script.js"></script>
+  <script type="module" src="script.js?v=mms-v8"></script>
 
 </body>
 </html>

@@ -1,10 +1,12 @@
-const CACHE = "mms-v7";
+// TELA-FIX: cache novo força a atualização de quem abriu a v7
+// (inclusive quem pegou HTML novo com script/estilo antigos).
+const CACHE = "mms-v8";
 
 const ARQUIVOS = [
   "./",
   "./index.html",
-  "./style.css",
-  "./script.js",
+  "./style.css?v=mms-v8",
+  "./script.js?v=mms-v8",
   "./manifest.json",
   "./icon-192.png",
   "./icon-512.png",

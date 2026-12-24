@@ -224,6 +224,34 @@ function calcularSobrouVerdade(faturamentoSemana, gastosSemana) {
   return numeroSeguro(faturamentoSemana) - numeroSeguro(gastosSemana);
 }
 
+// TELA-FIX: resumo da tela inicial calculado num lugar só, a
+// partir das listas já filtradas do usuário. HOJE soma só os
+// lançamentos com a data de hoje; SEMANA soma a semana toda;
+// SOBROU é semana menos gastos da semana. Como é recalculado
+// inteiro a cada atualização (corridas ou gastos, na ordem que
+// chegarem), o resultado final é sempre o mesmo.
+function calcularResumoHomeTela(itensSemana, gastosSemana, chaveHoje) {
+  const itens = Array.isArray(itensSemana) ? itensSemana : [];
+  const gastos = Array.isArray(gastosSemana) ? gastosSemana : [];
+  const semana = itens.reduce(
+    (soma, item) => soma + numeroSeguro(item && item.valor),
+    0
+  );
+  const hoje = itens
+    .filter(item => item && item.data === chaveHoje)
+    .reduce((soma, item) => soma + numeroSeguro(item.valor), 0);
+  const totalGastosSemana = gastos.reduce(
+    (soma, item) => soma + numeroSeguro(item && item.valor),
+    0
+  );
+  return {
+    hoje,
+    semana,
+    gastosSemana: totalGastosSemana,
+    sobrou: calcularSobrouVerdade(semana, totalGastosSemana)
+  };
+}
+
 // B9: corridas precisam ser número inteiro maior ou igual a zero.
 function corridasValidas(valor) {
   if (valor === "" || valor === null || valor === undefined) return true;
@@ -3739,36 +3767,32 @@ function atualizarMetricas() {
       estaNaSemanaAtual(item.data)
   );
 
-  let totalSemanaValor = minhasSemana.reduce(
-    (soma, item) => soma + numeroSeguro(item.valor),
-    0
-  );
-
   let corridasSemana = minhasSemana.reduce(
     (soma, item) => soma + Number(item.corridas || 0),
     0
   );
 
-  // TELA: valor de hoje para o destaque do cartão principal.
-  // Sem lançamento hoje, fica R$ 0,00 (nunca NaN).
-  let totalHojeValor = minhasSemana
-    .filter(item => item.data === chaveDataLocal(new Date()))
-    .reduce((soma, item) => soma + numeroSeguro(item.valor), 0);
-
-  // TELA: gastos da semana do próprio usuário, mesma base da
-  // aba de gastos. Custos fixos ficam fora (decisão do Andre).
-  let gastosSemanaValor = (gastosFirebase || [])
-    .filter(item =>
-      item &&
-      (!item.uid || item.uid === usuarioAtual.uid) &&
-      estaNaSemanaAtual(item.data)
-    )
-    .reduce((soma, item) => soma + numeroSeguro(item.valor), 0);
-
-  let sobrouVerdadeValor = calcularSobrouVerdade(
-    totalSemanaValor,
-    gastosSemanaValor
+  // TELA-FIX: HOJE, SEMANA e SOBROU saem do mesmo cálculo
+  // (calcularResumoHomeTela), recalculado inteiro toda vez que
+  // corridas ou gastos chegam — ordem de carregamento não
+  // troca os valores. Gastos da semana do próprio usuário,
+  // mesma base da aba de gastos; custos fixos ficam fora
+  // (decisão do Andre). Sem lançamento hoje, HOJE é R$ 0,00.
+  let meusGastosSemana = (gastosFirebase || []).filter(item =>
+    item &&
+    (!item.uid || item.uid === usuarioAtual.uid) &&
+    estaNaSemanaAtual(item.data)
   );
+
+  let resumoHomeTela = calcularResumoHomeTela(
+    minhasSemana,
+    meusGastosSemana,
+    chaveDataLocal(new Date())
+  );
+
+  let totalSemanaValor = resumoHomeTela.semana;
+  let totalHojeValor = resumoHomeTela.hoje;
+  let sobrouVerdadeValor = resumoHomeTela.sobrou;
 
 
   let hoje = new Date();
@@ -3980,7 +4004,9 @@ let totalParticular = minhasSemana
   }))
 );
 
-  let homeTotal = document.getElementById("homeTotal");
+  // TELA-FIX: id próprio do HOJE (antes era homeTotal, que o
+  // script antigo usava para o total da semana).
+  let hojeHomeValor = document.getElementById("hojeHomeValor");
   let faltamMetaHome =document.getElementById("faltamMetaHome");
 let cardPrincipal =document.querySelector(".card-principal-v2");
   let homeMensal = document.getElementById("homeMensal");
@@ -4011,9 +4037,10 @@ if (metaSemanal > 0) {
     Math.round((totalSemanaValor / metaSemanal) * 100);
 }
 
-// TELA: destaque do cartão principal é o valor de HOJE;
-// o total da semana continua visível na linha da meta.
-if (homeTotal) homeTotal.innerText = formatarMoeda(totalHojeValor);
+// TELA-FIX: destaque do cartão principal é o valor de HOJE
+// (hojeHomeValor); o total da semana vai na linha da meta
+// (semanaHomeValor). Ids separados, sem reaproveitar o antigo.
+if (hojeHomeValor) hojeHomeValor.innerText = formatarMoeda(totalHojeValor);
 
 let semanaHomeValor = document.getElementById("semanaHomeValor");
 if (semanaHomeValor) {
