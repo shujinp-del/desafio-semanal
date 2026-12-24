@@ -70,7 +70,21 @@ let editandoId = null;
 let pararSincronia = null;
 let editandoGastoId = null;
 let periodoGastosAtual = "mes";
-let historicoGastosExpandido = false;
+
+// GH: filtros próprios do histórico de gastos, independentes do
+// período do resumo (periodoGastosAtual). Pagamentos de custos
+// fixos confirmados ficam separados: aparecem no histórico só
+// para consulta e nunca entram no total de gastos nem no lucro.
+let filtroHistoricoGH = {
+  periodo: "mes",
+  categoria: "todas",
+  busca: ""
+};
+let pagamentosCustosFixosFirebaseGH = [];
+// GH: dono da lista acima, para nunca mostrar pagamento de
+// outra conta se o usuário trocar de login sem recarregar.
+let pagamentosCustosFixosUidGH = "";
+let cargaPagamentosCustosFixosGH = 0;
 
 // 23/12/2026: cronômetro Jornada MMS removido a pedido do Andre; o ganho por hora usa o horário de começo/fim informado no lançamento do dia. Dados históricos de jornadas no Firebase foram preservados, só não são mais exibidos.
 
@@ -394,6 +408,10 @@ usuarioLogado.innerText =
   }
 
   mostrarStatusLogin("");
+
+  // G9: meta antiga (localStorage) migra para a conta, sem
+  // travar a abertura da home se estiver sem conexão.
+  migrarConfigGastosG9();
 
   abrirTela("home");
 
@@ -1364,6 +1382,11 @@ function abrirTela(id) {
      HOME
      ========================= */
 
+  if (id === "home") {
+    // G5/G9: avisos de vencimento e de gasto alto na home.
+    carregarDadosHomeG5G9();
+  }
+
   /* =========================
      METAS
      ========================= */
@@ -1411,6 +1434,10 @@ if (id === "grupoTela") {
 if (id === "gastosTela") {
   carregarGastosFirebase();
   carregarCustosFixos();
+  // GH: pagamentos de custos fixos para o histórico (consulta).
+  carregarPagamentosCustosFixosGH();
+  // G5: reservas de manutenção ficam junto dos custos fixos.
+  carregarReservasCarro();
 }
 
 if (id === "desafiosTela") {
@@ -1425,6 +1452,8 @@ window.abrirTela = abrirTela;
 
 function atualizarTudo() {
   aplicarPrivacidadeMenus();
+  // G9: com faturamento atualizado, reavalia o alerta da home.
+  atualizarAvisosHome();
   let totalHojeCorrida =
   document.getElementById("totalHojeCorrida");
 
@@ -6532,36 +6561,10 @@ function atualizarMetaInteligente() {
   let mediaDiariaGanhos =
     totalGanhos30Dias / 30;
 
-  let diasComGastos = new Set();
-
-gastosFirebase.forEach(item => {
-
-  if (!item.data) return;
-
-  if (
-    item.uid !== usuarioAtual.uid &&
-    item.email !== usuarioAtual.email
-  ) return;
-
-  let dataGasto =
-    new Date(item.data + "T00:00:00");
-
-  if (
-    dataGasto >= limite &&
-    dataGasto <= hoje
-  ) {
-    diasComGastos.add(item.data);
-  }
-
-});
-
-let divisorGastos =
-  diasComGastos.size > 0
-    ? Math.min(diasComGastos.size, 30)
-    : 30;
-
-let mediaDiariaGastos =
-  totalGastos30Dias / divisorGastos;
+  // G3: gastos também divididos por 30 dias, igual aos ganhos
+  // (antes dividia só pelos dias com gasto, inflando a média).
+  let mediaDiariaGastos =
+    totalGastos30Dias / 30;
 
   let mediaSemanalGanhos =
     mediaDiariaGanhos * 7;
@@ -6591,8 +6594,9 @@ let mediaDiariaGastos =
   valorEl.innerText =
     "Escolha sua meta real:";
 
+  // G3: texto reflete a nova base de 30 dias.
   textoEl.innerHTML =
-  `Baseada em ${divisorGastos} dia(s) com gastos registrados.`;
+  `Baseada nos últimos 30 dias de ganhos e gastos.`;
 
 let gastosInfo =
   document.getElementById("metaGastosConsiderados");
@@ -7407,6 +7411,332 @@ async function recusarSolicitacao(uidSolicitante) {
 }
 
 window.recusarSolicitacao = recusarSolicitacao;
+
+/* =====================================================
+   G4/G6/G10: funções puras dos gastos (testáveis)
+   ===================================================== */
+
+// G6: alimentação nasce pessoal, o resto nasce do carro.
+function tipoGastoPadrao(categoria) {
+  return categoria === "alimentacao" ? "pessoal" : "carro";
+}
+
+// G6: gasto antigo sem tipoGasto usa o padrão da categoria.
+function tipoGastoDoGasto(gasto) {
+  if (gasto && (gasto.tipoGasto === "carro" || gasto.tipoGasto === "pessoal")) {
+    return gasto.tipoGasto;
+  }
+  return tipoGastoPadrao(gasto && gasto.categoria);
+}
+
+// G6: "sobrou do trabalho" desconta só o carro; "sobrou depois
+// dos gastos pessoais" desconta tudo (igual ao lucro atual).
+function separarSobrouTrabalhoPessoal(faturamento, gastos) {
+  let gastosCarro = 0;
+  let gastosPessoais = 0;
+  for (const gasto of gastos || []) {
+    if (tipoGastoDoGasto(gasto) === "pessoal") {
+      gastosPessoais += numeroSeguro(gasto && gasto.valor);
+    } else {
+      gastosCarro += numeroSeguro(gasto && gasto.valor);
+    }
+  }
+  const total = gastosCarro + gastosPessoais;
+  const fat = numeroSeguro(faturamento);
+  return {
+    gastosCarro,
+    gastosPessoais,
+    totalGastos: total,
+    sobrouTrabalho: fat - gastosCarro,
+    sobrouDepoisPessoais: fat - total
+  };
+}
+
+// G4: campo opcional vazio/inválido vira null, nunca NaN.
+function numeroOpcionalPositivo(valor) {
+  if (valor === "" || valor === null || valor === undefined) return null;
+  const numero = Number(valor);
+  return Number.isFinite(numero) && numero > 0 ? numero : null;
+}
+
+// G4: custo por km pelo método do tanque cheio simplificado.
+// Ordena os abastecimentos com km do painel pelo km; em cada
+// trecho entre abastecimentos consecutivos, os litros e o valor
+// considerados são os do abastecimento seguinte (o que repôs o
+// que foi gasto no trecho). Só entra trecho com km maior que o
+// anterior (km igual é ignorado) e com litros informados no
+// abastecimento seguinte, para km, litros e valor serem do
+// mesmo trecho. Custo total por km usa todos os gastos do
+// período selecionado divididos pelos km rodados nesses trechos.
+function calcularCustoPorKm(gastosPeriodo, totalGastosPeriodo) {
+  const abastecimentos = (gastosPeriodo || [])
+    .filter(gasto =>
+      gasto &&
+      gasto.categoria === "combustivel" &&
+      numeroOpcionalPositivo(gasto.kmPainel) !== null
+    )
+    .map(gasto => ({
+      kmPainel: numeroOpcionalPositivo(gasto.kmPainel),
+      litros: numeroOpcionalPositivo(gasto.litros),
+      valor: numeroSeguro(gasto.valor)
+    }))
+    .sort((a, b) => a.kmPainel - b.kmPainel);
+
+  let kmRodados = 0;
+  let litrosConsumidos = 0;
+  let valorCombustivel = 0;
+
+  for (let i = 1; i < abastecimentos.length; i++) {
+    const trechoKm =
+      abastecimentos[i].kmPainel - abastecimentos[i - 1].kmPainel;
+    if (trechoKm <= 0) continue;
+    if (abastecimentos[i].litros === null) continue;
+    kmRodados += trechoKm;
+    litrosConsumidos += abastecimentos[i].litros;
+    valorCombustivel += abastecimentos[i].valor;
+  }
+
+  const temKm = kmRodados > 0;
+  return {
+    kmRodados,
+    litrosConsumidos,
+    valorCombustivel,
+    consumoKmPorLitro:
+      temKm && litrosConsumidos > 0 ? kmRodados / litrosConsumidos : null,
+    custoCombustivelPorKm: temKm ? valorCombustivel / kmRodados : null,
+    custoTotalPorKm:
+      temKm ? numeroSeguro(totalGastosPeriodo) / kmRodados : null
+  };
+}
+
+// G10: próxima data da recorrência (semanal +7 dias, mensal
+// +1 mês, com o dia limitado ao último dia do mês seguinte,
+// ex.: 31/01 mensal vira 28/02). Data inválida vira null.
+function proximaDataRecorrencia(dataTexto, recorrencia) {
+  const partes = String(dataTexto || "").split("-");
+  if (partes.length !== 3) return null;
+  const ano = Number(partes[0]);
+  const mes = Number(partes[1]);
+  const dia = Number(partes[2]);
+  if (!ano || mes < 1 || mes > 12 || dia < 1 || dia > 31) return null;
+
+  let data = new Date(ano, mes - 1, dia);
+  if (
+    data.getFullYear() !== ano ||
+    data.getMonth() !== mes - 1 ||
+    data.getDate() !== dia
+  ) {
+    return null;
+  }
+
+  if (recorrencia === "semanal") {
+    data.setDate(data.getDate() + 7);
+  } else if (recorrencia === "mensal") {
+    const ultimoDiaMesSeguinte = new Date(ano, mes + 1, 0).getDate();
+    data = new Date(ano, mes, Math.min(dia, ultimoDiaMesSeguinte));
+  } else {
+    return null;
+  }
+
+  return data.getFullYear() + "-" +
+    String(data.getMonth() + 1).padStart(2, "0") + "-" +
+    String(data.getDate()).padStart(2, "0");
+}
+
+// G10: ocorrências vencidas (proximaData <= hoje), com trava de
+// segurança de no máximo 24 por gasto em cada carregamento.
+// Devolve as datas a lançar e a nova proximaData do original.
+function datasRecorrentesVencidas(proximaData, recorrencia, hojeTexto) {
+  const datas = [];
+  let proxima = proximaData;
+  while (
+    proxima &&
+    hojeTexto &&
+    proxima <= hojeTexto &&
+    datas.length < 24
+  ) {
+    datas.push(proxima);
+    proxima = proximaDataRecorrencia(proxima, recorrencia);
+  }
+  return { datas, novaProximaData: proxima };
+}
+
+
+/* =====================================================
+   G5/G9: funções puras de reserva e alerta (testáveis)
+   G5: custo fixo/reserva é só lembrança de separar o
+   dinheiro; nada aqui entra no lucro.
+   ===================================================== */
+
+// G5: guardado estimado = dias trabalhados × valor a separar
+// por dia trabalhado, com teto no valor do compromisso.
+function guardadoEstimado(valorCompromisso, valorDia, diasTrabalhadosDesde) {
+  const valor = Math.max(0, numeroSeguro(valorCompromisso));
+  const porDia = Math.max(0, numeroSeguro(valorDia));
+  const dias = Math.max(0, Math.floor(numeroSeguro(diasTrabalhadosDesde)));
+  const guardado = Math.min(valor, porDia * dias);
+  return {
+    guardado,
+    falta: Math.max(0, valor - guardado),
+    percentual: valor > 0 ? Math.min(100, Math.round((guardado / valor) * 100)) : 0,
+    diasTrabalhadosDesde: dias
+  };
+}
+
+// G5: quanto separar hoje por compromisso. Futuro usa o ritmo;
+// vencendo hoje ou vencido, o valor inteiro está pendente hoje
+// (antes esses dois sumiam do total do ritmo geral).
+function valorSepararHoje(valorCompromisso, ritmo) {
+  const valor = Math.max(0, numeroSeguro(valorCompromisso));
+  if (!ritmo || valor <= 0) return 0;
+  if (ritmo.situacao === "futuro") {
+    return Math.min(valor, Math.max(0, numeroSeguro(ritmo.valorDia)));
+  }
+  return valor;
+}
+
+// G5: reserva de manutenção (ex.: pneus em 12 meses): valor a
+// separar por dia trabalhado até o prazo, usando a frequência
+// real de trabalho; sem frequência, usa os dias corridos.
+// Prazo hoje/vencido: o alvo inteiro fica pendente.
+function reservaPorDiaTrabalhado(valorAlvo, diasRestantes, frequenciaTrabalho) {
+  const valor = Math.max(0, numeroSeguro(valorAlvo));
+  const dias = Math.floor(numeroSeguro(diasRestantes));
+  if (valor <= 0) return { valorDia: 0, diasTrabalhoEstimados: 0, diasRestantes: dias };
+  if (dias <= 0) return { valorDia: valor, diasTrabalhoEstimados: 1, diasRestantes: dias };
+  const frequencia = numeroSeguro(frequenciaTrabalho);
+  let diasTrabalho = frequencia > 0 ? Math.round(dias * frequencia) : dias;
+  diasTrabalho = Math.max(1, diasTrabalho);
+  return { valorDia: valor / diasTrabalho, diasTrabalhoEstimados: diasTrabalho, diasRestantes: dias };
+}
+
+// G9: alerta quando os gastos do mês passam do limite % do
+// faturamento do mês OU da meta mensal (se definida).
+// Sem faturamento, o percentual não dispara (sem divisão por 0).
+function avaliarAlertaGastos(gastosMes, faturamentoMes, limitePercentual, metaMensal) {
+  const gastos = Math.max(0, numeroSeguro(gastosMes));
+  const faturamento = Math.max(0, numeroSeguro(faturamentoMes));
+  const limiteBruto = numeroSeguro(limitePercentual);
+  const limite = limiteBruto > 0 ? Math.min(100, limiteBruto) : 40;
+  const meta = Math.max(0, numeroSeguro(metaMensal));
+  const percentual = faturamento > 0 ? (gastos / faturamento) * 100 : 0;
+  const estourouPercentual = faturamento > 0 && percentual > limite;
+  const estourouMeta = meta > 0 && gastos > meta;
+  return {
+    dispara: estourouPercentual || estourouMeta,
+    percentual,
+    limite,
+    estourouPercentual,
+    estourouMeta
+  };
+}
+
+// G5/G9: texto vindo do cadastro não quebra o HTML dos avisos.
+function escaparHtmlG5(texto) {
+  return String(texto ?? "")
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+/* =====================================================
+   G4/G6: formulário de gasto
+   ===================================================== */
+
+// G4: litros e km só aparecem para combustível.
+function atualizarCamposCombustivelGasto() {
+  const categoria =
+    document.getElementById("categoriaGasto")?.value;
+  const campos =
+    document.getElementById("camposCombustivelGasto");
+  if (campos) {
+    campos.style.display =
+      categoria === "combustivel" ? "block" : "none";
+  }
+}
+
+// G4/G6: ao trocar a categoria, mostra/esconde litros e km e
+// volta o tipo para o padrão da categoria (o motorista pode
+// trocar o tipo depois, antes de salvar).
+function aoTrocarCategoriaGasto() {
+  atualizarCamposCombustivelGasto();
+  const categoria =
+    document.getElementById("categoriaGasto")?.value;
+  const campoTipo = document.getElementById("tipoGasto");
+  if (campoTipo) campoTipo.value = tipoGastoPadrao(categoria);
+}
+
+// G10: lançamento automático das recorrências vencidas, com
+// aviso simples. A proximaData do original avança no Firestore
+// ANTES de criar as cópias, para um recarregamento não duplicar
+// (se a criação falhar depois disso, aquela ocorrência se perde,
+// mas nunca duplica). Só o gasto original gera cópias: a cópia
+// nasce com recorrencia null. Trava de 24 ocorrências por gasto
+// em cada carregamento (ver datasRecorrentesVencidas).
+let processandoRecorrenciasGastos = false;
+
+async function processarRecorrenciasGastos() {
+  if (!usuarioAtual || processandoRecorrenciasGastos) return 0;
+  processandoRecorrenciasGastos = true;
+  let criados = 0;
+  try {
+    const hoje = chaveDataLocal(new Date());
+    for (const gasto of [...gastosFirebase]) {
+      if (
+        gasto.recorrencia !== "semanal" &&
+        gasto.recorrencia !== "mensal"
+      ) {
+        continue;
+      }
+      const { datas, novaProximaData } = datasRecorrentesVencidas(
+        gasto.proximaData,
+        gasto.recorrencia,
+        hoje
+      );
+      if (datas.length === 0) continue;
+
+      await updateDoc(doc(db, "gastos", gasto.id), {
+        proximaData: novaProximaData
+      });
+      gasto.proximaData = novaProximaData;
+
+      for (const dataOcorrencia of datas) {
+        const novoGasto = {
+          categoria: gasto.categoria,
+          valor: numeroSeguro(gasto.valor),
+          data: dataOcorrencia,
+          descricao: gasto.descricao || "",
+          // G6: a cópia mantém carro/pessoal do original.
+          tipoGasto: tipoGastoDoGasto(gasto),
+          // G4: litros/km do original não são copiados, senão o
+          // mesmo km do painel entraria duas vezes na conta.
+          litros: null,
+          kmPainel: null,
+          // G10: só o original continua gerando as próximas.
+          recorrencia: null,
+          proximaData: null,
+          uid: usuarioAtual.uid,
+          email: usuarioAtual.email,
+          criadoEm: serverTimestamp()
+        };
+        const referencia =
+          await addDoc(collection(db, "gastos"), novoGasto);
+        gastosFirebase.push({ id: referencia.id, ...novoGasto });
+        criados += 1;
+      }
+    }
+    if (criados > 0) {
+      alert(
+        `🔁 ${criados} gasto(s) recorrente(s) lançado(s) automaticamente.`
+      );
+    }
+  } catch (erro) {
+    console.error("Erro ao lançar gastos recorrentes:", erro);
+  } finally {
+    processandoRecorrenciasGastos = false;
+  }
+  return criados;
+}
+
 function mudarPeriodoGastos(periodo) {
 
   periodoGastosAtual = periodo;
@@ -7458,8 +7788,56 @@ function abrirFormularioGasto() {
 
   if (!formulario) return;
 
-  formulario.style.display =
-    formulario.style.display === "none" ? "block" : "none";
+  let abrindo = formulario.style.display === "none";
+
+  formulario.style.display = abrindo ? "block" : "none";
+
+  // G2: ao abrir um gasto novo, a data já vem com hoje
+  // (na edição, mantém a data do gasto editado).
+  if (abrindo && !editandoGastoId) {
+    let campoData = document.getElementById("dataGasto");
+    if (campoData) campoData.value = chaveDataLocal(new Date());
+  }
+
+  // G4: ao abrir, litros e km aparecem só se for combustível.
+  if (abrindo) atualizarCamposCombustivelGasto();
+}
+
+// G2: atalho de gasto rápido — abre o formulário com a categoria
+// escolhida, data de hoje e foco no valor.
+function gastoRapido(categoria) {
+  let formulario = document.getElementById("formularioGasto");
+  let campoCategoria = document.getElementById("categoriaGasto");
+  let campoValor = document.getElementById("valorGasto");
+  let campoData = document.getElementById("dataGasto");
+  let campoDescricao = document.getElementById("descricaoGasto");
+
+  if (!formulario) return;
+
+  // É um gasto novo, não a edição de um existente.
+  editandoGastoId = null;
+
+  if (campoCategoria) campoCategoria.value = categoria;
+  if (campoValor) campoValor.value = "";
+  if (campoData) campoData.value = chaveDataLocal(new Date());
+  if (campoDescricao) campoDescricao.value = "";
+
+  // G4/G6/G10: gasto rápido começa limpo, com o tipo padrão da
+  // categoria, sem recorrência e com litros/km conforme a categoria.
+  let campoLitros = document.getElementById("litrosGasto");
+  let campoKmPainel = document.getElementById("kmPainelGasto");
+  let campoTipo = document.getElementById("tipoGasto");
+  let campoRecorrencia = document.getElementById("recorrenciaGasto");
+  if (campoLitros) campoLitros.value = "";
+  if (campoKmPainel) campoKmPainel.value = "";
+  if (campoTipo) campoTipo.value = tipoGastoPadrao(categoria);
+  if (campoRecorrencia) campoRecorrencia.value = "";
+  atualizarCamposCombustivelGasto();
+
+  formulario.style.display = "block";
+  formulario.scrollIntoView({ behavior: "smooth", block: "center" });
+
+  if (campoValor) campoValor.focus();
 }
 
 async function salvarGasto() {
@@ -7481,8 +7859,67 @@ async function salvarGasto() {
   let descricao =
     document.getElementById("descricaoGasto").value;
 
+  // G6: tipo escolhido no formulário, com o padrão da categoria
+  // como reserva se o campo não existir ou vier inválido.
+  let tipoGasto =
+    document.getElementById("tipoGasto")?.value;
+  if (tipoGasto !== "carro" && tipoGasto !== "pessoal") {
+    tipoGasto = tipoGastoPadrao(categoria);
+  }
+
+  // G4: litros e km do painel, opcionais e só para combustível.
+  // Fora de combustível, salvam null para não sobrar valor antigo.
+  let litros = null;
+  let kmPainel = null;
+  if (categoria === "combustivel") {
+    let litrosTexto =
+      document.getElementById("litrosGasto")?.value || "";
+    let kmPainelTexto =
+      document.getElementById("kmPainelGasto")?.value || "";
+    litros = numeroOpcionalPositivo(litrosTexto);
+    kmPainel = numeroOpcionalPositivo(kmPainelTexto);
+    if (
+      (litrosTexto !== "" && litros === null) ||
+      (kmPainelTexto !== "" && kmPainel === null)
+    ) {
+      alert("Confira os litros e o km do painel: precisam ser maiores que zero, ou deixe em branco.");
+      return;
+    }
+  }
+
+  // G10: recorrência escolhida e a próxima data dela.
+  let recorrencia =
+    document.getElementById("recorrenciaGasto")?.value;
+  if (recorrencia !== "semanal" && recorrencia !== "mensal") {
+    recorrencia = null;
+  }
+  let proximaData = recorrencia
+    ? proximaDataRecorrencia(data, recorrencia)
+    : null;
+
+  // G10: ao editar mantendo a mesma recorrência, a proximaData
+  // já avançada é preservada, para não relançar ocorrência que
+  // já foi criada. Mudar a recorrência recalcula pela data.
+  if (editandoGastoId && recorrencia) {
+    let gastoOriginal =
+      gastosFirebase.find(item => item.id === editandoGastoId);
+    if (
+      gastoOriginal &&
+      gastoOriginal.recorrencia === recorrencia &&
+      gastoOriginal.proximaData
+    ) {
+      proximaData = gastoOriginal.proximaData;
+    }
+  }
+
   if (!valor || valor <= 0) {
     alert("Digite um valor válido");
+    return;
+  }
+
+  // G2: data do gasto é obrigatória.
+  if (!data) {
+    alert("Informe a data do gasto.");
     return;
   }
 
@@ -7497,6 +7934,12 @@ async function salvarGasto() {
           valor,
           data,
           descricao,
+          // G4/G6/G10: campos novos, todos opcionais.
+          litros,
+          kmPainel,
+          tipoGasto,
+          recorrencia,
+          proximaData,
           atualizadoEm: serverTimestamp()
         }
       );
@@ -7514,6 +7957,12 @@ async function salvarGasto() {
           valor,
           data,
           descricao,
+          // G4/G6/G10: campos novos, todos opcionais.
+          litros,
+          kmPainel,
+          tipoGasto,
+          recorrencia,
+          proximaData,
           uid: usuarioAtual.uid,
           email: usuarioAtual.email,
           criadoEm: serverTimestamp()
@@ -7537,8 +7986,26 @@ async function salvarGasto() {
 }
 function limparFormularioGasto() {
   document.getElementById("valorGasto").value = "";
-  document.getElementById("dataGasto").value = "";
+  // G2: ao limpar, a data já volta preenchida com hoje.
+  document.getElementById("dataGasto").value =
+    chaveDataLocal(new Date());
   document.getElementById("descricaoGasto").value = "";
+
+  // G4/G6/G10: limpa litros, km e recorrência e volta o tipo
+  // para o padrão da categoria que ficou selecionada.
+  let campoLitros = document.getElementById("litrosGasto");
+  let campoKmPainel = document.getElementById("kmPainelGasto");
+  let campoTipo = document.getElementById("tipoGasto");
+  let campoRecorrencia = document.getElementById("recorrenciaGasto");
+  if (campoLitros) campoLitros.value = "";
+  if (campoKmPainel) campoKmPainel.value = "";
+  if (campoRecorrencia) campoRecorrencia.value = "";
+  if (campoTipo) {
+    campoTipo.value = tipoGastoPadrao(
+      document.getElementById("categoriaGasto")?.value
+    );
+  }
+  atualizarCamposCombustivelGasto();
 
   let formulario = document.getElementById("formularioGasto");
 
@@ -7564,6 +8031,26 @@ function editarGasto(id) {
   document.getElementById("descricaoGasto").value =
     gasto.descricao || "";
 
+  // G4: carrega litros e km salvos (gasto antigo fica em branco).
+  let campoLitros = document.getElementById("litrosGasto");
+  let campoKmPainel = document.getElementById("kmPainelGasto");
+  if (campoLitros) campoLitros.value = gasto.litros ?? "";
+  if (campoKmPainel) campoKmPainel.value = gasto.kmPainel ?? "";
+  atualizarCamposCombustivelGasto();
+
+  // G6: carrega o tipo salvo, ou o padrão da categoria se antigo.
+  let campoTipo = document.getElementById("tipoGasto");
+  if (campoTipo) campoTipo.value = tipoGastoDoGasto(gasto);
+
+  // G10: carrega a recorrência salva (dá para mudar ou cancelar).
+  let campoRecorrencia = document.getElementById("recorrenciaGasto");
+  if (campoRecorrencia) {
+    campoRecorrencia.value =
+      gasto.recorrencia === "semanal" || gasto.recorrencia === "mensal"
+        ? gasto.recorrencia
+        : "";
+  }
+
   editandoGastoId = id;
 
   let formulario =
@@ -7571,6 +8058,13 @@ function editarGasto(id) {
 
   if (formulario) {
     formulario.style.display = "block";
+    // GH: editando a partir do histórico (que fica abaixo do
+    // formulário), rola até o formulário para o motorista ver
+    // que abriu — inclusive para colocar data em gasto antigo.
+    formulario.scrollIntoView({
+      behavior: "smooth",
+      block: "center"
+    });
   }
 }
 async function excluirGasto(id) {
@@ -7617,7 +8111,12 @@ async function carregarGastosFirebase() {
 
     });
 
+    // G10: lança as recorrências vencidas antes de desenhar a tela.
+    await processarRecorrenciasGastos();
+
     atualizarGastos();
+    // G9: gasto novo pode disparar (ou limpar) o alerta da home.
+    atualizarAvisosHome();
 
   } catch (erro) {
 
@@ -7662,6 +8161,10 @@ window.fecharFormularioCustoFixo =
 
  let custosFixosFirebase = [];
 let custoFixoEditandoId = null;
+// G5: reservas de manutenção futura (coleção reservasCarro).
+let reservasCarroFirebase = [];
+// G5/G9: última carga leve da home, para não recarregar à toa.
+let ultimaCargaHomeG5G9 = { uid: "", em: 0, promessa: null };
 
 
 async function carregarCustosFixos() {
@@ -7693,6 +8196,8 @@ async function carregarCustosFixos() {
     });
 
     atualizarCardCustosFixos();
+    // G5: vencimento próximo aparece também na home.
+    atualizarAvisosHome();
 
   } catch (erro) {
 
@@ -7704,6 +8209,291 @@ async function carregarCustosFixos() {
   }
 }
 
+
+
+/* =====================================================
+   G5/G9: reserva do carro, avisos da home e config
+   G5: separar dinheiro é só lembrança; custo fixo e
+   reserva NÃO entram no lucro.
+   ===================================================== */
+
+// G5: aceita Timestamp do Firestore, {seconds}, Date ou texto.
+function dataDeValorG5(valor) {
+  if (!valor) return null;
+  if (typeof valor.toDate === "function") {
+    const d = valor.toDate();
+    return isNaN(d) ? null : d;
+  }
+  if (typeof valor.seconds === "number") return new Date(valor.seconds * 1000);
+  const d = new Date(valor);
+  return isNaN(d) ? null : d;
+}
+
+// G5: início da estimativa do guardado. Com último pagamento
+// (ultimoPagamentoEm, gravado ao confirmar), conta dele em
+// diante — assim, ao confirmar, o guardado zera no novo ciclo.
+// Sem pagamento anterior, usa o mais recente entre o cadastro
+// (criadoEm) e 30 dias atrás (janela simples, documentada).
+function chaveInicioGuardadoCustoG5(custo) {
+  const ultimo = dataDeValorG5(custo && custo.ultimoPagamentoEm);
+  if (ultimo) return chaveDataLocal(ultimo);
+  const criado = dataDeValorG5(custo && custo.criadoEm);
+  const janela = new Date();
+  janela.setDate(janela.getDate() - 30);
+  const inicio = criado && criado > janela ? criado : janela;
+  return chaveDataLocal(inicio);
+}
+
+// G5: dias trabalhados (com faturamento) depois da data de
+// início, até hoje. O próprio dia do pagamento não conta,
+// para o guardado zerar ao confirmar o pagamento.
+function diasTrabalhadosDesdeG5(chaveInicio) {
+  if (!usuarioAtual || !chaveInicio) return 0;
+  const hoje = chaveDataLocal(new Date());
+  const dias = new Set();
+  for (const corrida of corridasFirebase || []) {
+    if (!corrida || !corrida.data) continue;
+    if (corrida.uid !== usuarioAtual.uid && corrida.email !== usuarioAtual.email) continue;
+    if (numeroSeguro(corrida.valor) <= 0) continue;
+    if (corrida.data > chaveInicio && corrida.data <= hoje) dias.add(corrida.data);
+  }
+  return dias.size;
+}
+
+// G5: guardado estimado de um custo fixo pelo ritmo atual.
+function guardadoDoCustoG5(custo, ritmo) {
+  const valor = Math.max(0, numeroSeguro(custo && custo.valorPadrao));
+  const valorDia = valorSepararHoje(valor, ritmo);
+  const dias = diasTrabalhadosDesdeG5(chaveInicioGuardadoCustoG5(custo));
+  return guardadoEstimado(valor, valorDia, dias);
+}
+
+// G9: meta/limite vêm da conta (doc usuarios, mesmo padrão da
+// metaSemanal); localStorage é reserva/offline. Limite padrão 40%.
+function configGastosG9() {
+  const metaConta = dadosUsuario ? dadosUsuario.metaGastosMensal : undefined;
+  const limiteConta = dadosUsuario ? dadosUsuario.limitePercentualGastos : undefined;
+  const metaLocal = numeroSeguro(localStorage.getItem("metaGastosMMS"));
+  const limiteLocal = numeroSeguro(localStorage.getItem("limitePercentualGastosMMS"));
+  const meta = Number.isFinite(Number(metaConta)) && metaConta !== undefined && metaConta !== null
+    ? Math.max(0, numeroSeguro(metaConta)) : Math.max(0, metaLocal);
+  const limiteBruto = limiteConta !== undefined && limiteConta !== null
+    ? numeroSeguro(limiteConta) : limiteLocal;
+  const limite = limiteBruto > 0 ? Math.min(100, limiteBruto) : 40;
+  return { metaMensal: meta, limitePercentual: limite };
+}
+
+// G9: na primeira leitura, migra a meta que só existia no
+// localStorage para a conta, junto do limite percentual.
+async function migrarConfigGastosG9() {
+  if (!usuarioAtual || !dadosUsuario) return;
+  if (dadosUsuario.metaGastosMensal !== undefined &&
+      dadosUsuario.limitePercentualGastos !== undefined) return;
+  const config = configGastosG9();
+  try {
+    await updateDoc(doc(db, "usuarios", usuarioAtual.uid), {
+      metaGastosMensal: config.metaMensal,
+      limitePercentualGastos: config.limitePercentual
+    });
+    dadosUsuario.metaGastosMensal = config.metaMensal;
+    dadosUsuario.limitePercentualGastos = config.limitePercentual;
+  } catch (erro) {
+    // G9: sem rede, o localStorage continua valendo como reserva.
+    console.error("Erro ao migrar meta de gastos para a conta:", erro);
+  }
+}
+
+// G5: tocar no aviso de vencimento leva aos custos fixos.
+function abrirCustosFixosHomeG5() {
+  abrirTela("gastosTela");
+  mudarSubabaGastos("fixos");
+}
+
+// G9: tocar no alerta de gastos leva à aba de gastos.
+function abrirGastosHomeG9() {
+  abrirTela("gastosTela");
+  mudarSubabaGastos("gastos");
+}
+
+// G5/G9: avisos discretos da home; sem nada a avisar, some tudo.
+function atualizarAvisosHome() {
+  const caixa = document.getElementById("avisosHome");
+  if (!caixa) return;
+  if (!usuarioAtual) { caixa.style.display = "none"; caixa.innerHTML = ""; return; }
+  const linhas = [];
+  const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+
+  // G5: custo fixo vencido ou vencendo em até 3 dias.
+  for (const custo of custosFixosFirebase || []) {
+    if (!custo || custo.ativo === false || !custo.proximoVencimento) continue;
+    const venc = new Date(custo.proximoVencimento + "T00:00:00");
+    if (isNaN(venc)) continue;
+    const dias = Math.round((venc - hoje) / 86400000);
+    if (dias > 3) continue;
+    const quando = dias < 0
+      ? `venceu há ${Math.abs(dias)} ${Math.abs(dias) === 1 ? "dia" : "dias"}`
+      : dias === 0 ? "vence hoje"
+      : `vence em ${dias} ${dias === 1 ? "dia" : "dias"}`;
+    linhas.push(
+      `<button type="button" class="aviso-home" onclick="abrirCustosFixosHomeG5()">` +
+      `⚠️ ${escaparHtmlG5(custo.nome || "Custo fixo")} ${quando} (${formatarMoeda(custo.valorPadrao || 0)})</button>`
+    );
+  }
+
+  // G9: gastos do mês acima do limite % ou da meta mensal.
+  const mes = hoje.getMonth(), ano = hoje.getFullYear();
+  const noMes = dataTexto => {
+    if (!dataTexto) return false;
+    const d = new Date(dataTexto + "T00:00:00");
+    return !isNaN(d) && d.getMonth() === mes && d.getFullYear() === ano;
+  };
+  const gastosMes = (gastosFirebase || [])
+    .filter(g => g && (!g.uid || g.uid === usuarioAtual.uid) && noMes(g.data))
+    .reduce((soma, g) => soma + numeroSeguro(g.valor), 0);
+  const faturamentoMes = (corridasFirebase || [])
+    .filter(c => c && (c.uid === usuarioAtual.uid || c.email === usuarioAtual.email) && noMes(c.data))
+    .reduce((soma, c) => soma + numeroSeguro(c.valor), 0);
+  const config = configGastosG9();
+  const alerta = avaliarAlertaGastos(gastosMes, faturamentoMes, config.limitePercentual, config.metaMensal);
+  if (alerta.dispara) {
+    const texto = alerta.estourouPercentual
+      ? `⚠️ Seus gastos já são ${Math.round(alerta.percentual)}% do faturamento este mês.`
+      : `⚠️ Seus gastos do mês (${formatarMoeda(gastosMes)}) passaram da meta de ${formatarMoeda(config.metaMensal)}.`;
+    linhas.push(
+      `<button type="button" class="aviso-home" onclick="abrirGastosHomeG9()">${texto}</button>`
+    );
+  }
+
+  caixa.innerHTML = linhas.join("");
+  caixa.style.display = linhas.length ? "flex" : "none";
+}
+
+// G5/G9: home carrega gastos e custos fixos de forma leve:
+// no máximo uma carga por minuto por usuário (reabrir a home
+// usa o que já está em memória e só redesenha os avisos).
+function carregarDadosHomeG5G9() {
+  if (!usuarioAtual) return;
+  const agora = Date.now();
+  if (ultimaCargaHomeG5G9.uid === usuarioAtual.uid &&
+      agora - ultimaCargaHomeG5G9.em < 60000) {
+    atualizarAvisosHome();
+    return ultimaCargaHomeG5G9.promessa;
+  }
+  ultimaCargaHomeG5G9 = {
+    uid: usuarioAtual.uid,
+    em: agora,
+    promessa: Promise.allSettled([carregarGastosFirebase(), carregarCustosFixos()])
+      .then(() => atualizarAvisosHome())
+  };
+  return ultimaCargaHomeG5G9.promessa;
+}
+
+// G5: carrega as reservas de manutenção do usuário.
+async function carregarReservasCarro() {
+  if (!usuarioAtual) return;
+  try {
+    const snapshot = await getDocs(query(
+      collection(db, "reservasCarro"),
+      where("uid", "==", usuarioAtual.uid)
+    ));
+    reservasCarroFirebase = [];
+    snapshot.forEach(docSnap => {
+      reservasCarroFirebase.push({ id: docSnap.id, ...docSnap.data() });
+    });
+    atualizarReservasCarro();
+  } catch (erro) {
+    console.error("Erro ao carregar reservas do carro:", erro);
+  }
+}
+
+// G5: desenha cada reserva com separar/dia, guardado e falta.
+function atualizarReservasCarro() {
+  const lista = document.getElementById("listaReservasCarro");
+  if (!lista) return;
+  if (!reservasCarroFirebase.length) {
+    lista.innerHTML = `<p class="reserva-vazia">Nenhuma reserva ainda. Ex.: pneus, revisão, IPVA do ano que vem.</p>`;
+    return;
+  }
+  const frequencia = calcularFrequenciaTrabalho30Dias();
+  const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+  lista.innerHTML = reservasCarroFirebase.map(reserva => {
+    const valorAlvo = Math.max(0, numeroSeguro(reserva.valorAlvo));
+    const prazo = reserva.prazo ? new Date(reserva.prazo + "T00:00:00") : null;
+    const diasRestantes = prazo && !isNaN(prazo)
+      ? Math.round((prazo - hoje) / 86400000) : 0;
+    const ritmo = reservaPorDiaTrabalhado(valorAlvo, diasRestantes, frequencia);
+    const criado = dataDeValorG5(reserva.criadoEm);
+    const diasDesde = criado
+      ? diasTrabalhadosDesdeG5(chaveDataLocal(criado)) : 0;
+    const guardado = guardadoEstimado(valorAlvo, ritmo.valorDia, diasDesde);
+    return `
+      <div class="custo-fixo-item">
+        <div class="custo-fixo-item-topo">
+          <div class="custo-fixo-item-info">
+            <strong>🐷 ${escaparHtmlG5(reserva.nome || "Reserva")}</strong>
+            <div class="custo-fixo-detalhes">
+              <small>🎯 ${formatarMoeda(valorAlvo)} até ${reserva.prazo ? formatarDataCustoFixo(reserva.prazo) : "sem prazo"}</small>
+            </div>
+          </div>
+          <div class="custo-fixo-item-acoes">
+            <button type="button" class="custo-fixo-btn-excluir"
+              onclick="excluirReservaCarro('${reserva.id}')" title="Excluir reserva">🗑️</button>
+          </div>
+        </div>
+        <div class="custo-fixo-ritmo">
+          <span>🎯 Separar por dia trabalhado</span>
+          <strong>${formatarMoeda(ritmo.valorDia)}/dia trabalhado</strong>
+          <small>≈ ${ritmo.diasTrabalhoEstimados} ${ritmo.diasTrabalhoEstimados === 1 ? "dia de trabalho" : "dias de trabalho"} até o prazo</small>
+        </div>
+        <div class="reserva-guardado">
+          <div class="reserva-barra"><div style="width:${guardado.percentual}%"></div></div>
+          <small>Guardado (estimado): ${formatarMoeda(guardado.guardado)} de ${formatarMoeda(valorAlvo)} (${guardado.percentual}%) • faltam ${formatarMoeda(guardado.falta)}</small>
+        </div>
+      </div>`;
+  }).join("");
+}
+
+// G5: cria reserva na coleção reservasCarro (mesmo padrão das
+// outras coleções: uid, email e criadoEm).
+async function salvarReservaCarro() {
+  if (!usuarioAtual) { alert("Faça login primeiro."); return; }
+  const nome = document.getElementById("nomeReservaCarro")?.value.trim() || "";
+  const valorAlvo = numeroSeguro(document.getElementById("valorReservaCarro")?.value);
+  const prazo = document.getElementById("prazoReservaCarro")?.value || "";
+  if (!nome) { alert("Informe o nome da reserva (ex.: Pneus)."); return; }
+  if (valorAlvo <= 0) { alert("Informe um valor-alvo válido."); return; }
+  if (!prazo) { alert("Informe o prazo da reserva."); return; }
+  try {
+    await addDoc(collection(db, "reservasCarro"), {
+      uid: usuarioAtual.uid,
+      email: usuarioAtual.email,
+      nome,
+      valorAlvo,
+      prazo,
+      criadoEm: serverTimestamp()
+    });
+    document.getElementById("nomeReservaCarro").value = "";
+    document.getElementById("valorReservaCarro").value = "";
+    document.getElementById("prazoReservaCarro").value = "";
+    await carregarReservasCarro();
+    alert("✅ Reserva criada!");
+  } catch (erro) {
+    console.error("Erro ao salvar reserva:", erro);
+    alert("Não foi possível salvar a reserva.");
+  }
+}
+
+// G5: exclui uma reserva de manutenção.
+async function excluirReservaCarro(id) {
+  if (!confirm("Deseja excluir esta reserva?")) return;
+  try {
+    await deleteDoc(doc(db, "reservasCarro", id));
+    await carregarReservasCarro();
+  } catch (erro) {
+    console.error("Erro ao excluir reserva:", erro);
+    alert("Não foi possível excluir a reserva.");
+  }
+}
 
 function obterStatusVencimentoCustoFixo(proximoVencimento) {
 
@@ -8547,6 +9337,11 @@ const mediaDiariaFaturamento =
 
   let quantidadeCustosNoRitmo = 0;
 
+  // G5: "Separar hoje" soma TODOS os compromissos ativos,
+  // incluindo vencidos e vencendo hoje (valor inteiro), que
+  // antes sumiam do ritmo geral. Só lembrança, fora do lucro.
+  let separarHojeTotal = 0;
+
 
   ativos.forEach(custo => {
 
@@ -8566,6 +9361,12 @@ const mediaDiariaFaturamento =
       quantidadeCustosNoRitmo++;
 
     }
+
+    // G5: vencido/hoje entra com o valor inteiro pendente.
+    separarHojeTotal += valorSepararHoje(
+      custo.valorPadrao,
+      ritmo
+    );
 
   });
 
@@ -8622,20 +9423,33 @@ const mediaDiariaFaturamento =
   let htmlRitmoGeral = "";
 
 
-  if (ritmoGeralNecessario > 0) {
+  if (separarHojeTotal > 0 || ritmoGeralNecessario > 0) {
 
     htmlRitmoGeral = `
       <div class="custo-fixo-ritmo-geral">
 
         <span class="ritmo-geral-titulo">
-          🎯 Ritmo geral dos compromissos
+          🐷 Separar hoje (reserva do carro)
         </span>
 
         <strong>
-          ${formatarMoeda(
-            ritmoGeralNecessario
-          )}/dia trabalhado
+          Separar hoje: ${formatarMoeda(separarHojeTotal)}
         </strong>
+
+        <small>
+          Soma de todos os compromissos ativos, incluindo
+          vencidos e vencendo hoje. É só separar o dinheiro:
+          não desconta do lucro.
+        </small>
+
+        ${
+          ritmoGeralNecessario > 0
+            ? `<span class="ritmo-geral-titulo">
+                🎯 Ritmo geral dos compromissos futuros:
+                ${formatarMoeda(ritmoGeralNecessario)}/dia trabalhado
+              </span>`
+            : ""
+        }
 
         <small>
           ${quantidadeCustosNoRitmo}
@@ -8803,6 +9617,10 @@ const mediaDiariaFaturamento =
     const ritmoCusto =
       calcularRitmoCustoFixo(custo);
 
+    // G5: guardado estimado × quanto falta neste compromisso.
+    const guardadoCusto =
+      guardadoDoCustoG5(custo, ritmoCusto);
+
 
     return `
       <div class="custo-fixo-item">
@@ -8924,6 +9742,17 @@ const mediaDiariaFaturamento =
             : ""
         }
 
+
+        <div class="reserva-guardado">
+          <div class="reserva-barra">
+            <div style="width:${guardadoCusto.percentual}%"></div>
+          </div>
+          <small>
+            🐷 Guardado (estimado): ${formatarMoeda(guardadoCusto.guardado)}
+            de ${formatarMoeda(custo.valorPadrao || 0)}
+            (${guardadoCusto.percentual}%) • faltam ${formatarMoeda(guardadoCusto.falta)}
+          </small>
+        </div>
 
         <button
           type="button"
@@ -9358,6 +10187,8 @@ else if (frequencia === "unico") {
         ativo:
           continuaAtivo,
 
+        // G5: este carimbo zera o guardado estimado do item,
+        // que recomeça a contar no novo ciclo.
         ultimoPagamentoEm:
           serverTimestamp(),
 
@@ -9372,6 +10203,9 @@ else if (frequencia === "unico") {
     // ==============================
 
     await carregarCustosFixos();
+
+    // GH: o pagamento recém-confirmado já aparece no histórico.
+    await carregarPagamentosCustosFixosGH();
 
 
     if (!continuaAtivo) {
@@ -9645,6 +10479,619 @@ totalParcelas,
 
   }
 }
+/* =====================================================
+   GH: histórico de gastos completo e fácil de consultar
+   Filtros próprios (período, categoria e busca), agrupado
+   por dia do mais recente para o mais antigo. Pagamentos
+   de custos fixos confirmados entram só para consulta:
+   fora do total de gastos e fora do lucro (decisão do
+   Andre). Nada aqui muda as contas do resumo.
+   ===================================================== */
+
+// GH: nomes das categorias (mesmos do resumo), com Multas (G7).
+const NOMES_CATEGORIAS_GASTOS_GH = {
+  combustivel: "⛽ Combustível",
+  manutencao: "🔧 Manutenção",
+  alimentacao: "🍔 Alimentação",
+  lavagem: "🧽 Lavagem",
+  pedagio: "🛣️ Pedágio",
+  multas: "🚨 Multas",
+  outros: "📦 Outros"
+};
+
+// GH: no máximo 200 itens desenhados por vez, para não travar
+// o celular; os totais consideram todos os itens filtrados.
+const LIMITE_ITENS_HISTORICO_GH = 200;
+
+// GH: data utilizável vira "AAAA-MM-DD"; qualquer outra coisa
+// vira null (grupo "Sem data"), sem quebrar a tela. Aceita o
+// texto AAAA-MM-DD dos gastos e o Timestamp do Firestore
+// (pagoEm dos pagamentos), além de {seconds}, Date e número.
+function chaveDataValidaGH(valor) {
+  if (valor === null || valor === undefined || valor === "") {
+    return null;
+  }
+
+  if (typeof valor === "string") {
+    const texto = valor.trim();
+    const partes =
+      texto.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ].*)?$/);
+    if (!partes) return null;
+    const ano = Number(partes[1]);
+    const mes = Number(partes[2]);
+    const dia = Number(partes[3]);
+    const conferencia = new Date(Date.UTC(ano, mes - 1, dia));
+    const valida =
+      conferencia.getUTCFullYear() === ano &&
+      conferencia.getUTCMonth() === mes - 1 &&
+      conferencia.getUTCDate() === dia;
+    return valida ? `${partes[1]}-${partes[2]}-${partes[3]}` : null;
+  }
+
+  let data = null;
+  try {
+    if (valor instanceof Date) {
+      data = valor;
+    } else if (typeof valor === "number") {
+      data = new Date(valor);
+    } else if (typeof valor.toDate === "function") {
+      data = valor.toDate();
+    } else if (
+      valor.seconds !== null &&
+      valor.seconds !== undefined &&
+      Number.isFinite(Number(valor.seconds))
+    ) {
+      data = new Date(Number(valor.seconds) * 1000);
+    }
+  } catch (erro) {
+    return null;
+  }
+
+  if (!data || isNaN(data)) return null;
+  return chaveDataLocal(data);
+}
+
+// GH: busca simples, sem diferenciar maiúsculas nem acentos
+// ("combustivel" acha "Combustível", "oleo" acha "óleo").
+function normalizarTextoBuscaGH(texto) {
+  return String(texto ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+// GH: a data está no período do filtro? Semana é de segunda a
+// domingo (igual ao resto do app). Sem data só aparece em
+// "todos", para o gasto antigo não sumir da vista.
+function dataNoPeriodoHistoricoGH(chaveData, periodo, hoje) {
+  if (periodo === "todos") return true;
+  if (!chaveData) return false;
+
+  const referencia =
+    hoje instanceof Date && !isNaN(hoje) ? hoje : new Date();
+
+  if (periodo === "semana") {
+    const inicio = new Date(
+      referencia.getFullYear(),
+      referencia.getMonth(),
+      referencia.getDate()
+    );
+    const diaSemana = inicio.getDay();
+    inicio.setDate(
+      inicio.getDate() + (diaSemana === 0 ? -6 : 1 - diaSemana)
+    );
+    const fim = new Date(inicio);
+    fim.setDate(inicio.getDate() + 6);
+    return (
+      chaveData >= chaveDataLocal(inicio) &&
+      chaveData <= chaveDataLocal(fim)
+    );
+  }
+
+  // GH: "mes" (e qualquer valor inesperado) é o mês atual.
+  const mesAtual =
+    referencia.getFullYear() + "-" +
+    String(referencia.getMonth() + 1).padStart(2, "0");
+  return chaveData.slice(0, 7) === mesAtual;
+}
+
+// GH: valor do pagamento de custo fixo. confirmarPagamento-
+// CustoFixo grava valorPago e também valor (compatibilidade);
+// usa o primeiro que for número válido, senão 0 (nunca NaN).
+function valorPagamentoCustoFixoGH(pagamento) {
+  const candidatos = [
+    pagamento && pagamento.valorPago,
+    pagamento && pagamento.valor
+  ];
+  for (const candidato of candidatos) {
+    if (
+      candidato !== null &&
+      candidato !== undefined &&
+      candidato !== "" &&
+      Number.isFinite(Number(candidato))
+    ) {
+      return Number(candidato);
+    }
+  }
+  return 0;
+}
+
+// GH: data em que o custo fixo foi pago. O campo gravado ao
+// confirmar é pagoEm (Timestamp do servidor); documentos
+// antigos sem pagoEm utilizável caem para o vencimento
+// (AAAA-MM-DD) e, por último, data/criadoEm se existirem.
+// Sem nenhuma data utilizável, o item vai para "Sem data" em
+// "todos" (e fica fora de semana/mês, sem sumir de vez).
+function dataPagamentoCustoFixoGH(pagamento) {
+  if (!pagamento) return null;
+  return (
+    chaveDataValidaGH(pagamento.pagoEm) ||
+    chaveDataValidaGH(pagamento.vencimento) ||
+    chaveDataValidaGH(pagamento.data) ||
+    chaveDataValidaGH(pagamento.criadoEm)
+  );
+}
+
+// GH: monta o histórico filtrado e agrupado por dia (função
+// pura, testável). Total de gastos e subtotal de custos fixos
+// pagos são somados separados: fixo nunca entra no total de
+// gastos. A exibição é limitada, os totais não.
+function montarHistoricoGH(
+  gastos,
+  pagamentosCustosFixos,
+  filtros,
+  hoje,
+  limiteItens
+) {
+  const periodo =
+    filtros && ["semana", "mes", "todos"].includes(filtros.periodo)
+      ? filtros.periodo
+      : "mes";
+  const categoriasValidas = [
+    "todas",
+    ...Object.keys(NOMES_CATEGORIAS_GASTOS_GH),
+    "custosFixosPagos"
+  ];
+  const categoria =
+    filtros && categoriasValidas.includes(filtros.categoria)
+      ? filtros.categoria
+      : "todas";
+  const busca = normalizarTextoBuscaGH(filtros && filtros.busca);
+  const limite =
+    Number.isFinite(Number(limiteItens)) && Number(limiteItens) > 0
+      ? Math.floor(Number(limiteItens))
+      : LIMITE_ITENS_HISTORICO_GH;
+
+  const itens = [];
+
+  if (categoria !== "custosFixosPagos") {
+    for (const gasto of gastos || []) {
+      if (!gasto || typeof gasto !== "object") continue;
+      // GH: categoria desconhecida cai em "outros" (igual ao A7).
+      const categoriaGasto =
+        NOMES_CATEGORIAS_GASTOS_GH[gasto.categoria] !== undefined
+          ? gasto.categoria
+          : "outros";
+      if (categoria !== "todas" && categoria !== categoriaGasto) {
+        continue;
+      }
+      const data = chaveDataValidaGH(gasto.data);
+      if (!dataNoPeriodoHistoricoGH(data, periodo, hoje)) continue;
+      if (busca) {
+        const textoBusca = normalizarTextoBuscaGH(
+          `${gasto.descricao || ""} ` +
+          `${NOMES_CATEGORIAS_GASTOS_GH[categoriaGasto]} ` +
+          `${gasto.categoria || ""}`
+        );
+        if (!textoBusca.includes(busca)) continue;
+      }
+      itens.push({
+        tipoItem: "gasto",
+        id: gasto.id || "",
+        data,
+        valor: numeroSeguro(gasto.valor),
+        categoria: categoriaGasto,
+        gasto
+      });
+    }
+  }
+
+  if (categoria === "todas" || categoria === "custosFixosPagos") {
+    for (const pagamento of pagamentosCustosFixos || []) {
+      if (!pagamento || typeof pagamento !== "object") continue;
+      const data = dataPagamentoCustoFixoGH(pagamento);
+      if (!dataNoPeriodoHistoricoGH(data, periodo, hoje)) continue;
+      if (busca) {
+        const textoBusca = normalizarTextoBuscaGH(
+          `${pagamento.nome || ""} ${pagamento.tipo || ""} ` +
+          "custo fixo pago"
+        );
+        if (!textoBusca.includes(busca)) continue;
+      }
+      itens.push({
+        tipoItem: "custoFixoPago",
+        id: pagamento.id || "",
+        data,
+        valor: valorPagamentoCustoFixoGH(pagamento),
+        nome: String(pagamento.nome || "").trim() || "Custo fixo",
+        pagamento
+      });
+    }
+  }
+
+  let totalGastos = 0;
+  let totalFixosPagos = 0;
+  const porDia = new Map();
+  for (const item of itens) {
+    if (item.tipoItem === "custoFixoPago") {
+      totalFixosPagos += item.valor;
+    } else {
+      totalGastos += item.valor;
+    }
+    const chave = item.data || "sem-data";
+    if (!porDia.has(chave)) porDia.set(chave, []);
+    porDia.get(chave).push(item);
+  }
+
+  // GH: dia mais recente primeiro; "Sem data" sempre no fim.
+  const chavesOrdenadas = [...porDia.keys()].sort((a, b) => {
+    if (a === "sem-data") return 1;
+    if (b === "sem-data") return -1;
+    return a < b ? 1 : a > b ? -1 : 0;
+  });
+
+  let restante = limite;
+  let itensExibidos = 0;
+  const grupos = [];
+  for (const chave of chavesOrdenadas) {
+    const itensDia = porDia.get(chave);
+    const totalGastosDia = itensDia
+      .filter(item => item.tipoItem === "gasto")
+      .reduce((soma, item) => soma + item.valor, 0);
+    const totalFixosPagosDia = itensDia
+      .filter(item => item.tipoItem === "custoFixoPago")
+      .reduce((soma, item) => soma + item.valor, 0);
+    const visiveis = itensDia.slice(0, Math.max(0, restante));
+    restante -= visiveis.length;
+    itensExibidos += visiveis.length;
+    if (visiveis.length > 0) {
+      grupos.push({
+        data: chave === "sem-data" ? null : chave,
+        itens: visiveis,
+        totalGastosDia,
+        totalFixosPagosDia
+      });
+    }
+  }
+
+  return {
+    periodo,
+    categoria,
+    busca,
+    grupos,
+    totalGastos,
+    totalFixosPagos,
+    totalItens: itens.length,
+    itensExibidos,
+    truncado: itens.length > itensExibidos
+  };
+}
+
+// GH: carrega os pagamentos de custos fixos do usuário (query
+// por uid, mesmo padrão de gastos e custosFixos). Documento
+// antigo sem uid não vem nessa consulta — de propósito, para
+// nunca mostrar pagamento de outra conta — e sem data
+// utilizável ele aparece em "Sem data" no filtro "todos".
+async function carregarPagamentosCustosFixosGH() {
+  if (!usuarioAtual) return;
+
+  const uid = usuarioAtual.uid;
+  const minhaCarga = ++cargaPagamentosCustosFixosGH;
+
+  try {
+    const consultaPagamentos = query(
+      collection(db, "pagamentosCustosFixos"),
+      where("uid", "==", uid)
+    );
+    const snapshot = await getDocs(consultaPagamentos);
+
+    // GH: trocou de conta (ou outra carga venceu) no caminho:
+    // descarta esta resposta para não misturar contas.
+    if (
+      minhaCarga !== cargaPagamentosCustosFixosGH ||
+      !usuarioAtual ||
+      usuarioAtual.uid !== uid
+    ) {
+      return;
+    }
+
+    pagamentosCustosFixosFirebaseGH = [];
+    snapshot.forEach(docSnap => {
+      pagamentosCustosFixosFirebaseGH.push({
+        id: docSnap.id,
+        ...docSnap.data()
+      });
+    });
+    pagamentosCustosFixosUidGH = uid;
+  } catch (erro) {
+    console.error(
+      "Erro ao carregar pagamentos de custos fixos do histórico:",
+      erro
+    );
+    // GH: sem rede, o histórico de gastos continua; só não
+    // mostra pagamento que seja de outra conta.
+    if (pagamentosCustosFixosUidGH !== uid) {
+      pagamentosCustosFixosFirebaseGH = [];
+      pagamentosCustosFixosUidGH = uid;
+    }
+  }
+
+  // GH: redesenha só o histórico; resumo e lucro não mudam.
+  renderizarHistoricoGastosGH();
+}
+
+// GH: lê os filtros da tela e redesenha só o histórico, sem
+// tocar no período do resumo (atualizarGastos não é chamado).
+function aplicarFiltroHistoricoGH() {
+  const periodo =
+    document.getElementById("historicoPeriodoGH")?.value;
+  const categoria =
+    document.getElementById("historicoCategoriaGH")?.value;
+  const busca =
+    document.getElementById("historicoBuscaGH")?.value || "";
+
+  filtroHistoricoGH = {
+    periodo: ["semana", "mes", "todos"].includes(periodo)
+      ? periodo
+      : "mes",
+    categoria:
+      categoria === "todas" ||
+      categoria === "custosFixosPagos" ||
+      NOMES_CATEGORIAS_GASTOS_GH[categoria] !== undefined
+        ? categoria
+        : "todas",
+    busca: String(busca)
+  };
+
+  renderizarHistoricoGastosGH();
+}
+
+// GH: linha de um gasto no histórico, com os selos que já
+// existiam (pessoal, recorrente, litros/km) e editar/excluir
+// reaproveitando editarGasto/excluirGasto.
+function itemGastoHistoricoGH(item) {
+  const gasto = item.gasto;
+  const nomeCategoria =
+    NOMES_CATEGORIAS_GASTOS_GH[item.categoria] || item.categoria;
+  const litros = numeroOpcionalPositivo(gasto.litros);
+  const kmPainel = numeroOpcionalPositivo(gasto.kmPainel);
+
+  return `
+  <div class="gasto-dia-item">
+    <div class="gasto-dia-info">
+      <strong>${nomeCategoria}</strong>
+      <small>${
+        gasto.descricao
+          ? escaparHtmlG5(gasto.descricao)
+          : "Sem descrição"
+      }</small>
+      ${
+        litros !== null || kmPainel !== null
+          ? `<small>${[
+              litros !== null
+                ? `⛽ ${litros.toLocaleString("pt-BR")} l`
+                : "",
+              kmPainel !== null
+                ? `🛣️ ${kmPainel.toLocaleString("pt-BR")} km`
+                : ""
+            ].filter(Boolean).join(" • ")}</small>`
+          : ""
+      }
+      ${
+        tipoGastoDoGasto(gasto) === "pessoal"
+          ? `<small>👤 Pessoal</small>`
+          : ""
+      }
+      ${
+        gasto.recorrencia === "semanal" ||
+        gasto.recorrencia === "mensal"
+          ? `<small>🔁 ${gasto.recorrencia}</small>`
+          : ""
+      }
+      ${
+        item.data
+          ? ""
+          : `<small>⚠️ Sem data — toque em ✏️ para colocar a data</small>`
+      }
+    </div>
+
+    <div class="gasto-dia-direita">
+      <span class="gasto-dia-valor">
+        ${formatarMoeda(item.valor)}
+      </span>
+
+      <div class="gasto-dia-acoes">
+        <button
+          type="button"
+          class="gasto-btn-editar"
+          onclick="editarGasto('${escaparHtmlG5(item.id)}')"
+          title="Editar gasto"
+        >
+          ✏️
+        </button>
+
+        <button
+          type="button"
+          class="gasto-btn-excluir"
+          onclick="excluirGasto('${escaparHtmlG5(item.id)}')"
+          title="Excluir gasto"
+        >
+          🗑️
+        </button>
+      </div>
+    </div>
+  </div>
+`;
+}
+
+// GH: linha de um custo fixo pago, só para consulta: sem
+// editar/excluir e fora do total de gastos e do lucro.
+function itemCustoFixoPagoHistoricoGH(item) {
+  const pagamento = item.pagamento;
+  const vencimento = chaveDataValidaGH(pagamento.vencimento);
+  const detalhes = [];
+
+  if (vencimento && vencimento !== item.data) {
+    detalhes.push(`Vencimento: ${formatarData(vencimento)}`);
+  }
+  if (pagamento.parcela && pagamento.totalParcelas) {
+    detalhes.push(
+      `Parcela ${escaparHtmlG5(pagamento.parcela)} de ` +
+      `${escaparHtmlG5(pagamento.totalParcelas)}`
+    );
+  } else if (pagamento.parcela) {
+    detalhes.push(`Parcela ${escaparHtmlG5(pagamento.parcela)}`);
+  }
+  if (numeroSeguro(pagamento.jurosMulta) > 0) {
+    detalhes.push(
+      `Juros/multa: ${formatarMoeda(pagamento.jurosMulta)}`
+    );
+  }
+
+  return `
+  <div class="gasto-dia-item historico-item-fixo-gh">
+    <div class="gasto-dia-info">
+      <strong>📌 Custo fixo pago</strong>
+      <small>${escaparHtmlG5(item.nome)}</small>
+      ${
+        detalhes.length > 0
+          ? `<small>${detalhes.join(" • ")}</small>`
+          : ""
+      }
+      ${
+        item.data
+          ? ""
+          : `<small>⚠️ Sem data de pagamento registrada</small>`
+      }
+    </div>
+
+    <div class="gasto-dia-direita">
+      <span class="gasto-dia-valor">
+        ${formatarMoeda(item.valor)}
+      </span>
+      <small class="historico-so-consulta-gh">só consulta</small>
+    </div>
+  </div>
+`;
+}
+
+// GH: desenha o histórico com os filtros atuais. É chamado
+// pelo atualizarGastos (salvar/editar/excluir gasto já
+// recarrega e redesenha) e ao confirmar pagamento de custo
+// fixo, então o histórico sempre acompanha os dados.
+function renderizarHistoricoGastosGH() {
+  const lista = document.getElementById("listaGastos");
+  if (!lista) return;
+
+  // GH: pagamento só entra se a lista carregada for desta conta.
+  const pagamentos =
+    usuarioAtual &&
+    pagamentosCustosFixosUidGH === usuarioAtual.uid
+      ? pagamentosCustosFixosFirebaseGH
+      : [];
+
+  const historico = montarHistoricoGH(
+    gastosFirebase || [],
+    pagamentos,
+    filtroHistoricoGH,
+    new Date()
+  );
+
+  const resumo = document.getElementById("historicoResumoGH");
+  if (resumo) {
+    resumo.innerHTML = `
+      <div class="historico-total-gh">
+        <span>Total de gastos no período filtrado</span>
+        <strong>${formatarMoeda(historico.totalGastos)}</strong>
+      </div>
+      <p class="historico-subtotal-fixos-gh">
+        📌 Custos fixos pagos no período:
+        ${formatarMoeda(historico.totalFixosPagos)}
+        (só consulta, não entra no lucro)
+      </p>
+      <small>
+        ${historico.totalItens}
+        ${historico.totalItens === 1 ? "item encontrado" : "itens encontrados"}
+        com os filtros atuais.
+      </small>
+    `;
+  }
+
+  if (historico.totalItens === 0) {
+    lista.innerHTML = `
+      <p class="historico-vazio-gh">
+        🔎 Nada encontrado com esses filtros.
+        <small>
+          Tente outro período, outra categoria ou limpe a busca.
+          Gastos antigos sem data aparecem no período “Todos”.
+        </small>
+      </p>
+    `;
+    return;
+  }
+
+  lista.innerHTML = historico.grupos.map(grupo => {
+    const itensDia = grupo.itens.map(item =>
+      item.tipoItem === "custoFixoPago"
+        ? itemCustoFixoPagoHistoricoGH(item)
+        : itemGastoHistoricoGH(item)
+    ).join("");
+
+    return `
+      <div class="gasto-dia-card">
+        <div class="gasto-dia-topo">
+          <div>
+            <small>${grupo.data ? "📅 DIA" : "🗓️ SEM DATA"}</small>
+            <strong>
+              ${grupo.data ? formatarData(grupo.data) : "Sem data"}
+            </strong>
+          </div>
+
+          <div class="gasto-dia-total">
+            <small>${grupo.data ? "Total do dia" : "Total (gastos)"}</small>
+            <strong>${formatarMoeda(grupo.totalGastosDia)}</strong>
+            ${
+              grupo.totalFixosPagosDia > 0
+                ? `<small class="historico-fixos-dia-gh">
+                     📌 fixos pagos:
+                     ${formatarMoeda(grupo.totalFixosPagosDia)}
+                     (só consulta)
+                   </small>`
+                : ""
+            }
+          </div>
+        </div>
+
+        <div class="gasto-dia-lista">
+          ${itensDia}
+        </div>
+      </div>
+    `;
+  }).join("");
+
+  if (historico.truncado) {
+    lista.innerHTML += `
+      <p class="historico-aviso-gh">
+        Mostrando ${historico.itensExibidos} de
+        ${historico.totalItens} itens. Use os filtros para ver
+        os demais. Os totais acima consideram todos os itens
+        filtrados.
+      </p>
+    `;
+  }
+}
+
 function atualizarGastos() {
   let gastos = gastosFirebase || [];
 
@@ -9676,23 +11123,19 @@ function atualizarGastos() {
   });
  
 
+// G7: categoria Multas incluída nos totais e nos nomes.
 let totais = {
   combustivel: 0,
   manutencao: 0,
   alimentacao: 0,
   lavagem: 0,
   pedagio: 0,
+  multas: 0,
   outros: 0
 };
 
-const nomesCategoriasGastos = {
-  combustivel: "⛽ Combustível",
-  manutencao: "🔧 Manutenção",
-  alimentacao: "🍔 Alimentação",
-  lavagem: "🧽 Lavagem",
-  pedagio: "🛣️ Pedágio",
-  outros: "📦 Outros"
-};
+// GH: mesmos nomes do histórico, numa fonte só.
+const nomesCategoriasGastos = NOMES_CATEGORIAS_GASTOS_GH;
 
   gastosFiltrados.forEach(gasto => {
     // A7: categoria desconhecida entra em "outros", nada some.
@@ -9753,13 +11196,14 @@ let maiorCategoria = "Nenhum";
   let gastoAlimentacao = document.getElementById("gastoAlimentacao");
   let gastoLavagem = document.getElementById("gastoLavagem");
   let gastoPedagio = document.getElementById("gastoPedagio");
+  // G7: elemento opcional do total de multas (protegido se não existir).
+  let gastoMultas = document.getElementById("gastoMultas");
   let gastoOutros = document.getElementById("gastoOutros");
   let gastoTotal = document.getElementById("gastoTotal");
   let gastoFaturamento = document.getElementById("gastoFaturamento");
   let gastoLucro = document.getElementById("gastoLucro");
   let gastoPercentualTexto = document.getElementById("gastoPercentualTexto");
   let lucroPercentualSelo =document.getElementById("lucroPercentualSelo");
-  let listaGastos = document.getElementById("listaGastos");
   let insightGastos = document.getElementById("insightGastos");
   let insightEconomia =document.getElementById("insightEconomia");
 
@@ -9768,6 +11212,7 @@ let maiorCategoria = "Nenhum";
   if (gastoAlimentacao) gastoAlimentacao.innerText = formatarMoeda(totais.alimentacao);
   if (gastoLavagem) gastoLavagem.innerText = formatarMoeda(totais.lavagem);
   if (gastoPedagio) gastoPedagio.innerText = formatarMoeda(totais.pedagio);
+  if (gastoMultas) gastoMultas.innerText = formatarMoeda(totais.multas);
   if (gastoOutros) gastoOutros.innerText = formatarMoeda(totais.outros);
   if (gastoTotal) gastoTotal.innerText = formatarMoeda(totalGastos);
   if (rankingCategoriasGastos) {
@@ -9920,6 +11365,77 @@ insightEconomia.innerHTML =
       formatarMoeda(lucroLiquido);
   }
 
+  // G11: custo por dia trabalhado = gastos do período ÷ dias
+  // distintos com lançamento de corrida no mesmo período.
+  let custoPorDiaTrabalhado =
+    document.getElementById("custoPorDiaTrabalhado");
+
+  if (custoPorDiaTrabalhado) {
+    let diasTrabalhadosPeriodo = new Set(
+      corridasFiltradas
+        .map(item => item.data)
+        .filter(Boolean)
+    ).size;
+
+    custoPorDiaTrabalhado.innerText =
+      diasTrabalhadosPeriodo > 0
+        ? formatarMoeda(totalGastos / diasTrabalhadosPeriodo)
+        : "—";
+  }
+
+  // G6: sobrou do trabalho (só gastos do carro) e sobrou depois
+  // dos gastos pessoais (todos, igual ao lucro líquido acima,
+  // que não muda de valor).
+  let separacaoGastos = separarSobrouTrabalhoPessoal(
+    faturamentoPeriodo,
+    gastosFiltrados
+  );
+  let sobrouTrabalho = document.getElementById("sobrouTrabalho");
+  let sobrouDepoisPessoais =
+    document.getElementById("sobrouDepoisPessoais");
+  if (sobrouTrabalho) {
+    sobrouTrabalho.innerText =
+      formatarMoeda(separacaoGastos.sobrouTrabalho);
+  }
+  if (sobrouDepoisPessoais) {
+    sobrouDepoisPessoais.innerText =
+      formatarMoeda(separacaoGastos.sobrouDepoisPessoais);
+  }
+
+  // G4: consumo médio, custo de combustível por km e custo
+  // total por km no período selecionado (método do tanque cheio
+  // simplificado, ver calcularCustoPorKm).
+  let conteudoCombustivelCustoKm =
+    document.getElementById("conteudoCombustivelCustoKm");
+  if (conteudoCombustivelCustoKm) {
+    let custoPorKm = calcularCustoPorKm(gastosFiltrados, totalGastos);
+    if (
+      custoPorKm.kmRodados > 0 &&
+      custoPorKm.consumoKmPorLitro !== null &&
+      custoPorKm.custoCombustivelPorKm !== null &&
+      custoPorKm.custoTotalPorKm !== null
+    ) {
+      conteudoCombustivelCustoKm.innerHTML = `
+        <div class="custo-km-linha">
+          <span>🛣️ Consumo médio</span>
+          <strong>${custoPorKm.consumoKmPorLitro.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} km/l</strong>
+        </div>
+        <div class="custo-km-linha">
+          <span>⛽ Custo de combustível por km</span>
+          <strong>${formatarMoeda(custoPorKm.custoCombustivelPorKm)}/km</strong>
+        </div>
+        <div class="custo-km-linha">
+          <span>💰 Custo total por km</span>
+          <strong>${formatarMoeda(custoPorKm.custoTotalPorKm)}/km</strong>
+        </div>
+        <small>Base: ${custoPorKm.kmRodados.toLocaleString("pt-BR")} km rodados entre abastecimentos com litros e km informados.</small>
+      `;
+    } else {
+      conteudoCombustivelCustoKm.innerText =
+        "Informe litros e km ao abastecer para ver seu custo por km";
+    }
+  }
+
   if (gastoPercentualTexto) {
     gastoPercentualTexto.innerText =
       `Seus gastos representam ${percentualGastos}% do faturamento`;
@@ -10053,6 +11569,9 @@ let gastosMesAtual = gastos.filter(gasto => {
   );
 });
 
+// G8: mês passado só até o mesmo dia do mês de hoje, para a
+// comparação ser justa (em mês anterior mais curto, o dia de hoje
+// não existe lá e entra o mês anterior inteiro).
 let gastosMesAnterior = gastos.filter(gasto => {
   if (!gasto.data) return false;
 
@@ -10061,7 +11580,8 @@ let gastosMesAnterior = gastos.filter(gasto => {
 
   return (
     dataGasto.getMonth() === mesAnterior &&
-    dataGasto.getFullYear() === anoAnterior
+    dataGasto.getFullYear() === anoAnterior &&
+    dataGasto.getDate() <= hoje.getDate()
   );
 });
 
@@ -10079,8 +11599,23 @@ let totalGastosMesAnterior =
     0
   );
 
-let metaGastosSalva =
-  Number(localStorage.getItem("metaGastosMMS") || 0);
+// G9: meta e limite salvos na conta; localStorage é reserva.
+let configGastosAtual = configGastosG9();
+let metaGastosSalva = configGastosAtual.metaMensal;
+
+// G9: campos já vêm preenchidos com o que está salvo.
+let inputMetaGastosAtual =
+  document.getElementById("inputMetaGastos");
+if (inputMetaGastosAtual && document.activeElement !== inputMetaGastosAtual) {
+  inputMetaGastosAtual.value =
+    metaGastosSalva > 0 ? metaGastosSalva : "";
+}
+let inputLimiteGastosAtual =
+  document.getElementById("inputLimitePercentualGastos");
+if (inputLimiteGastosAtual && document.activeElement !== inputLimiteGastosAtual) {
+  inputLimiteGastosAtual.value =
+    configGastosAtual.limitePercentual;
+}
 
 let percentualMetaGastos =
   metaGastosSalva > 0
@@ -10175,205 +11710,64 @@ if (comparacaoGastoVariacao) {
       ? `${variacaoGastos}%`
       : "Sem mês anterior";
 }
-if (listaGastos) {
-
-  if (gastosFiltrados.length === 0) {
-
-    listaGastos.innerHTML =
-      "<p>Nenhum gasto registrado neste período.</p>";
-
-  } else {
-
-    // AGRUPA OS GASTOS POR DIA
-    let gastosPorDia = {};
-
-    gastosFiltrados.forEach(gasto => {
-
-      if (!gasto.data) return;
-
-      if (!gastosPorDia[gasto.data]) {
-        gastosPorDia[gasto.data] = [];
-      }
-
-      gastosPorDia[gasto.data].push(gasto);
-
-    });
-
-
-    // ORDENA AS DATAS DA MAIS RECENTE PARA A MAIS ANTIGA
-    let datasOrdenadas =
-  Object.keys(gastosPorDia)
-    .sort((a, b) =>
-      new Date(b + "T00:00:00") -
-      new Date(a + "T00:00:00")
-    );
-
-
-// MOSTRA 3 DIAS OU O HISTÓRICO COMPLETO
-let datasVisiveis =
-  historicoGastosExpandido
-    ? datasOrdenadas
-    : datasOrdenadas.slice(0, 3);
-
-
-listaGastos.innerHTML =
-  datasVisiveis.map(data => {
-
-        let gastosDia =
-          gastosPorDia[data];
-
-
-        let totalDia =
-          gastosDia.reduce(
-            (soma, gasto) =>
-              soma + Number(gasto.valor || 0),
-            0
-          );
-
-
-        let itensDia =
-          gastosDia.map(gasto => {
-
-            let nomeCategoria =
-  nomesCategoriasGastos[gasto.categoria] ||
-  gasto.categoria;
-
-
-      return `
-  <div class="gasto-dia-item">
-
-    <div class="gasto-dia-info">
-      <strong>
-        ${nomeCategoria}
-      </strong>
-
-      ${
-        gasto.descricao
-          ? `<small>${gasto.descricao}</small>`
-          : ""
-      }
-    </div>
-
-    <div class="gasto-dia-direita">
-
-      <span class="gasto-dia-valor">
-        ${formatarMoeda(gasto.valor || 0)}
-      </span>
-
-      <div class="gasto-dia-acoes">
-
-        <button
-          type="button"
-          class="gasto-btn-editar"
-          onclick="editarGasto('${gasto.id}')"
-          title="Editar gasto"
-        >
-          ✏️
-        </button>
-
-        <button
-          type="button"
-          class="gasto-btn-excluir"
-          onclick="excluirGasto('${gasto.id}')"
-          title="Excluir gasto"
-        >
-          🗑️
-        </button>
-
-      </div>
-
-    </div>
-
-  </div>
-`;
-
-               })
-      .join("");
-
-
-        return `
-          <div class="gasto-dia-card">
-
-            <div class="gasto-dia-topo">
-
-              <div>
-                <small>📅 DIA</small>
-
-                <strong>
-                  ${formatarData(data)}
-                </strong>
-              </div>
-
-              <div class="gasto-dia-total">
-
-                <small>Total do dia</small>
-
-                <strong>
-                  ${formatarMoeda(totalDia)}
-                </strong>
-
-              </div>
-
-            </div>
-
-            <div class="gasto-dia-lista">
-              ${itensDia}
-            </div>
-
-          </div>
-        `;
-
-      })
-      .join("");
-
-
-    // BOTÃO PARA EXPANDIR O HISTÓRICO
-    if (datasOrdenadas.length > 3) {
-
-      listaGastos.innerHTML += `
-        <button
-          type="button"
-          class="btn-historico-gastos"
-          onclick="alternarHistoricoGastos()"
-        >
-          ${
-            historicoGastosExpandido
-              ? "▲ Mostrar somente recentes"
-              : "▼ Ver histórico completo"
-          }
-        </button>
-      `;
-
-    }
-
-  }
+// GH: histórico completo com filtros próprios (período,
+// categoria e busca), sem recolher em 3 dias como antes.
+// Os filtros do histórico não mudam o resumo nem o lucro
+// calculados acima, e custo fixo pago entra só para
+// consulta. Salvar/editar/excluir gasto recarrega os
+// gastos e passa por aqui, então o histórico atualiza.
+renderizarHistoricoGastosGH();
 }
-}
-
-function alternarHistoricoGastos() {
-
-  historicoGastosExpandido =
-    !historicoGastosExpandido;
-
-  atualizarGastos();
-
-}
-function salvarMetaGastos() {
+// G9: salva meta mensal e limite percentual juntos na conta
+// (doc usuarios, como a metaSemanal) e no localStorage como
+// reserva/offline. Meta vazia/0 apaga a meta, como antes.
+async function salvarMetaGastos() {
 
   let input =
     document.getElementById("inputMetaGastos");
 
   if (!input) return;
 
-  let valor =
-    Number(input.value || 0);
+  let valor = Math.max(0, numeroSeguro(input.value));
 
-  localStorage.setItem(
-    "metaGastosMMS",
-    valor
-  );
+  let inputLimite =
+    document.getElementById("inputLimitePercentualGastos");
+
+  let limiteDigitado =
+    inputLimite ? numeroSeguro(inputLimite.value) : 0;
+
+  // G9: limite inválido/vazio volta ao padrão de 40%.
+  let limite =
+    limiteDigitado > 0
+      ? Math.min(100, limiteDigitado)
+      : 40;
+
+  localStorage.setItem("metaGastosMMS", valor);
+  localStorage.setItem("limitePercentualGastosMMS", limite);
+
+  if (dadosUsuario) {
+    dadosUsuario.metaGastosMensal = valor;
+    dadosUsuario.limitePercentualGastos = limite;
+  }
+
+  if (usuarioAtual) {
+    try {
+      await updateDoc(
+        doc(db, "usuarios", usuarioAtual.uid),
+        {
+          metaGastosMensal: valor,
+          limitePercentualGastos: limite
+        }
+      );
+    } catch (erro) {
+      // G9: offline, fica salvo no aparelho e vale como reserva.
+      console.error("Erro ao salvar meta de gastos na conta:", erro);
+      alert("Meta salva neste aparelho. Não foi possível salvar na conta agora (sem conexão?).");
+    }
+  }
 
   atualizarGastos();
+  atualizarAvisosHome();
 
 }
 function setValorRapido(valor) {
@@ -10545,6 +11939,10 @@ window.usarMetaRecomendada = usarMetaRecomendada;
 window.usarMetaConservadora =usarMetaConservadora;
 window.usarMetaDesafio =usarMetaDesafio;
 window.abrirFormularioGasto =abrirFormularioGasto;
+// G2: atalho de gasto rápido usado pelos botões da aba de gastos.
+window.gastoRapido = gastoRapido;
+// G4/G6: troca de categoria no formulário de gasto.
+window.aoTrocarCategoriaGasto = aoTrocarCategoriaGasto;
 window.salvarGasto =salvarGasto;
 window.editarGasto = editarGasto;
 window.excluirGasto = excluirGasto;
@@ -10572,8 +11970,8 @@ window.mudarSemanaGrafico =
 
     carregarSemanaGrafico();
   };
-  window.alternarHistoricoGastos =
-  alternarHistoricoGastos;
+  // GH: filtros do histórico usados no onchange/oninput.
+  window.aplicarFiltroHistoricoGH = aplicarFiltroHistoricoGH;
   window.salvarCustoFixo = salvarCustoFixo
   window.editarCustoFixo = editarCustoFixo;
 window.excluirCustoFixo = excluirCustoFixo;
@@ -10593,5 +11991,10 @@ window.excluirCustoFixo =
   excluirCustoFixo;
   window.confirmarPagamentoCustoFixo =
   confirmarPagamentoCustoFixo;
+  // G5/G9: avisos da home e reservas usados no onclick.
+  window.abrirCustosFixosHomeG5 = abrirCustosFixosHomeG5;
+  window.abrirGastosHomeG9 = abrirGastosHomeG9;
+  window.salvarReservaCarro = salvarReservaCarro;
+  window.excluirReservaCarro = excluirReservaCarro;
   window.mudarSubabaGastos =
   mudarSubabaGastos;

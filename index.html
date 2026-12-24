@@ -70,6 +70,9 @@
     </p>
   </div>
 
+  <!-- G5/G9: aviso de vencimento e alerta de gasto alto -->
+  <div id="avisosHome" class="avisos-home" style="display:none;"></div>
+
 
   <!-- CARD PRINCIPAL -->
   <div class="home-v3-hero">
@@ -805,6 +808,15 @@
     </button>
   </div>
 
+  <!-- G2: atalhos de gasto rápido (categoria + data de hoje) -->
+  <div class="gastos-rapidos">
+    <button type="button" class="secundario" onclick="gastoRapido('combustivel')">⛽ Combustível</button>
+    <button type="button" class="secundario" onclick="gastoRapido('pedagio')">🛣️ Pedágio</button>
+    <button type="button" class="secundario" onclick="gastoRapido('alimentacao')">🍔 Alimentação</button>
+    <button type="button" class="secundario" onclick="gastoRapido('lavagem')">🧽 Lavagem</button>
+    <button type="button" class="secundario" onclick="gastoRapido('multas')">🚨 Multas</button>
+  </div>
+
   <div class="card gasto-resumo-card premium lucro-premium-card">
 
     <div class="lucro-topo">
@@ -842,6 +854,31 @@
       </div>
     </div>
 
+    <!-- G11: custo por dia trabalhado no período -->
+    <div class="lucro-metrica custo-por-dia-trabalhado">
+      <span>📆 Custo por dia trabalhado</span>
+      <strong id="custoPorDiaTrabalhado">—</strong>
+    </div>
+
+    <!-- G6: separação entre gasto do carro e gasto pessoal -->
+    <div class="lucro-metrica sobrou-linha">
+      <span>🚗 Sobrou do trabalho:</span>
+      <strong id="sobrouTrabalho">R$ 0,00</strong>
+    </div>
+
+    <div class="lucro-metrica sobrou-linha">
+      <span>👤 Sobrou depois dos gastos pessoais:</span>
+      <strong id="sobrouDepoisPessoais">R$ 0,00</strong>
+    </div>
+
+  </div>
+
+  <!-- G4: combustível, consumo e custo por km -->
+  <div class="card combustivel-custo-km-card">
+    <h2>⛽ Combustível e custo por km</h2>
+    <div id="conteudoCombustivelCustoKm">
+      Informe litros e km ao abastecer para ver seu custo por km
+    </div>
   </div>
 
   <div class="card">
@@ -1053,6 +1090,32 @@
   </button>
 
 </div>
+<!-- G5: reserva para manutenção futura (só separar, fora do lucro) -->
+<div class="card custos-fixos-card">
+  <div class="custos-fixos-topo">
+    <div>
+      <small>🐷 RESERVA DO CARRO</small>
+      <h2>🔧 Reservas de manutenção</h2>
+    </div>
+  </div>
+  <p class="custos-fixos-descricao">
+    Guarde um pouco por dia trabalhado para pneus, revisão e
+    outros gastos futuros. É só separar o dinheiro: não
+    desconta do lucro.
+  </p>
+  <div id="listaReservasCarro">
+    <p class="reserva-vazia">Carregando reservas...</p>
+  </div>
+  <label for="nomeReservaCarro">Nome da reserva</label>
+  <input id="nomeReservaCarro" type="text" placeholder="Ex: Pneus">
+  <label for="valorReservaCarro">Valor-alvo</label>
+  <input id="valorReservaCarro" type="number" step="0.01" min="0" placeholder="Ex: 1600">
+  <label for="prazoReservaCarro">Prazo</label>
+  <input id="prazoReservaCarro" type="date">
+  <button type="button" class="btn-adicionar-custo-fixo" onclick="salvarReservaCarro()">
+    ＋ Criar reserva
+  </button>
+</div>
 </div>
 
 <div id="conteudoGastosVariaveisParte2">
@@ -1065,18 +1128,41 @@
   <div class="card" id="formularioGasto" style="display:none;">
     <h2>➕ Novo Gasto</h2>
 
-  <select id="categoriaGasto">
+  <!-- G4/G6: trocar a categoria mostra/esconde litros e km e ajusta o padrão carro/pessoal -->
+  <select id="categoriaGasto" onchange="aoTrocarCategoriaGasto()">
   <option value="combustivel">⛽ Combustível</option>
   <option value="manutencao">🔧 Manutenção</option>
   <option value="alimentacao">🍔 Alimentação</option>
   <option value="lavagem">🧽 Lavagem</option>
 <option value="pedagio">🛣️ Pedágio</option>
+  <!-- G7: categoria Multas -->
+  <option value="multas">🚨 Multas</option>
   <option value="outros">📦 Outros</option>
 </select>
 
     <input id="valorGasto" type="number" placeholder="Valor R$">
+
+    <!-- G4: litros e km do painel, opcionais, só para combustível -->
+    <div id="camposCombustivelGasto" style="display:none;">
+      <input id="litrosGasto" type="number" step="0.01" min="0" placeholder="Litros (opcional)">
+      <input id="kmPainelGasto" type="number" step="0.1" min="0" placeholder="Km do painel (opcional)">
+    </div>
+
     <input id="dataGasto" type="date">
     <input id="descricaoGasto" placeholder="Descrição opcional">
+
+    <!-- G6: gasto do carro ou pessoal (alimentação nasce pessoal) -->
+    <select id="tipoGasto">
+      <option value="carro">🚗 Do carro</option>
+      <option value="pessoal">👤 Pessoal</option>
+    </select>
+
+    <!-- G10: gasto recorrente -->
+    <select id="recorrenciaGasto">
+      <option value="">🔁 Repete: não repete</option>
+      <option value="semanal">🔁 Repete toda semana</option>
+      <option value="mensal">🔁 Repete todo mês</option>
+    </select>
 
     <button onclick="salvarGasto()">
       Salvar Gasto
@@ -1085,8 +1171,52 @@
 
  
 
+  <!-- GH: histórico completo com filtros próprios (período,
+       categoria e busca), independentes do período do resumo.
+       Custos fixos pagos entram só para consulta. -->
   <div class="card">
     <h2>📜 Histórico de Gastos</h2>
+
+    <div class="historico-filtros-gh">
+      <select
+        id="historicoPeriodoGH"
+        onchange="aplicarFiltroHistoricoGH()"
+        aria-label="Período do histórico"
+      >
+        <option value="semana">📆 Esta semana</option>
+        <option value="mes" selected>📅 Este mês</option>
+        <option value="todos">📚 Todos</option>
+      </select>
+
+      <select
+        id="historicoCategoriaGH"
+        onchange="aplicarFiltroHistoricoGH()"
+        aria-label="Categoria do histórico"
+      >
+        <option value="todas">🏷️ Todas as categorias</option>
+        <option value="combustivel">⛽ Combustível</option>
+        <option value="manutencao">🔧 Manutenção</option>
+        <option value="alimentacao">🍔 Alimentação</option>
+        <option value="lavagem">🧽 Lavagem</option>
+        <option value="pedagio">🛣️ Pedágio</option>
+        <option value="multas">🚨 Multas</option>
+        <option value="outros">📦 Outros</option>
+        <option value="custosFixosPagos">📌 Custos fixos pagos</option>
+      </select>
+
+      <input
+        id="historicoBuscaGH"
+        type="search"
+        placeholder="🔎 Buscar por descrição ou nome"
+        oninput="aplicarFiltroHistoricoGH()"
+        aria-label="Buscar no histórico por descrição ou nome"
+      >
+    </div>
+
+    <!-- GH: total do filtro atual e subtotal dos fixos pagos
+         (só consulta, fora do lucro), preenchidos pelo script. -->
+    <div id="historicoResumoGH" class="historico-resumo-gh"></div>
+
     <ul id="listaGastos"></ul>
   </div>
 
@@ -1125,7 +1255,8 @@
     </div>
 
     <div class="comparacao-gasto-item">
-      <small>📆 Mês passado</small>
+      <!-- G8: mês passado só até o mesmo dia do mês atual -->
+      <small>📆 Mês passado (até o mesmo dia)</small>
       <strong id="comparacaoGastoAnterior">R$ 0,00</strong>
     </div>
   </div>
@@ -1166,6 +1297,12 @@
   </div>
 
   <input id="inputMetaGastos" type="number" placeholder="Ex: 800">
+
+  <!-- G9: alerta na home se os gastos passarem deste % -->
+  <label for="inputLimitePercentualGastos">
+    Avisar se gastos passarem de (% do faturamento)
+  </label>
+  <input id="inputLimitePercentualGastos" type="number" min="1" max="100" placeholder="Ex: 40">
 
   <button onclick="salvarMetaGastos()">
     💾 Salvar meta de gastos
