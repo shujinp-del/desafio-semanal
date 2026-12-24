@@ -165,6 +165,21 @@
 
     </div>
 
+    <!-- C13: ganho por hora médio da semana, largura toda abaixo dos três cartões -->
+    <div class="home-v3-resumo-card ganho-hora-card">
+
+      <div class="home-v3-resumo-icone verde">
+        ⏰
+      </div>
+
+      <small>Ganho por hora</small>
+
+      <strong id="ganhoPorHoraHome" class="ganho-hora-convite">
+        Informe o horário no lançamento
+      </strong>
+
+    </div>
+
   </div>
 
   <!-- JORNADA MMS -->
@@ -476,6 +491,15 @@
         </select>
 
         <input type="date" id="data">
+
+        <!-- C13: horários opcionais para calcular o ganho por hora -->
+        <p>⏰ Que horas você começou e terminou o dia? (opcional, para ver seu ganho por hora)</p>
+        <label>Começou às
+          <input type="time" id="horaInicioDia">
+        </label>
+        <label>Terminou às
+          <input type="time" id="horaTerminoDia">
+        </label>
 
         <button id="botaoSalvarCorrida" onclick="adicionar()">
   Adicionar corrida

@@ -1,4 +1,4 @@
-const CACHE = "mms-v3";
+const CACHE = "mms-v4";
 
 const ARQUIVOS = [
   "./",

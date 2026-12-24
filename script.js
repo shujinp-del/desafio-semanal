@@ -100,6 +100,64 @@ function numeroSeguro(valor) {
   return Number.isFinite(numero) ? numero : 0;
 }
 
+// C13: ganho por hora pelo horário que começou e terminou o dia,
+// sem cronômetro. Horários são opcionais: sem eles, nada muda.
+function minutosDoHorario(horario) {
+  const partes = String(horario || "").split(":");
+  if (partes.length !== 2) return null;
+  const hora = Number(partes[0]);
+  const minuto = Number(partes[1]);
+  if (!Number.isInteger(hora) || !Number.isInteger(minuto)) return null;
+  if (hora < 0 || hora > 23 || minuto < 0 || minuto > 59) return null;
+  return hora * 60 + minuto;
+}
+
+// C13: horas entre começo e término; término menor = virou a noite.
+// Acima de 16h, ignora (provavelmente erro de digitação).
+function horasTrabalhadas(inicio, termino) {
+  const comeco = minutosDoHorario(inicio);
+  const fim = minutosDoHorario(termino);
+  if (comeco === null || fim === null) return null;
+  let minutos = fim - comeco;
+  if (minutos < 0) minutos += 24 * 60;
+  if (minutos <= 0 || minutos > 16 * 60) return null;
+  return minutos / 60;
+}
+
+// C13: média de ganho por hora ponderada pelas horas.
+// Agrupa por dia: soma os ganhos do dia e usa as horas uma vez só,
+// mesmo se o motorista lançar Uber e 99 separados no mesmo dia.
+function ganhoPorHoraMedio(lancamentos) {
+  const porDia = {};
+  for (const item of lancamentos || []) {
+    if (!item || !item.data) continue;
+    if (!porDia[item.data]) porDia[item.data] = { total: 0, horas: null };
+    porDia[item.data].total += numeroSeguro(item.valor);
+    const horas = horasTrabalhadas(item.horaInicioDia, item.horaTerminoDia);
+    if (horas !== null) {
+      porDia[item.data].horas = Math.max(porDia[item.data].horas || 0, horas);
+    }
+  }
+  let totalGanhos = 0;
+  let totalHoras = 0;
+  for (const dia of Object.values(porDia)) {
+    if (dia.horas) {
+      totalGanhos += dia.total;
+      totalHoras += dia.horas;
+    }
+  }
+  if (totalHoras <= 0) return null;
+  return totalGanhos / totalHoras;
+}
+
+// C13: linha do histórico quando o lançamento tem horário.
+function linhaGanhoPorHora(item) {
+  const horas = horasTrabalhadas(item?.horaInicioDia, item?.horaTerminoDia);
+  if (horas === null) return "";
+  const porHora = numeroSeguro(item.valor) / horas;
+  return `<div>⏰ ${item.horaInicioDia} às ${item.horaTerminoDia} (${horas.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}h) • ${formatarMoeda(porHora)}/h</div>`;
+}
+
 // B12: chave de data no fuso local (Brasil), não em UTC.
 function chaveDataLocal(data) {
   const d = new Date(data);
@@ -610,6 +668,19 @@ async function adicionar() {
   let data =
     document.getElementById("data").value;
 
+  // C13: horários do dia, opcionais. Só um preenchido não salva horário.
+  let horaInicioDia =
+    document.getElementById("horaInicioDia")?.value || "";
+  let horaTerminoDia =
+    document.getElementById("horaTerminoDia")?.value || "";
+  if (!horaInicioDia || !horaTerminoDia) {
+    horaInicioDia = "";
+    horaTerminoDia = "";
+  } else if (horasTrabalhadas(horaInicioDia, horaTerminoDia) === null) {
+    alert("Confira os horários: o dia precisa ter até 16 horas entre começo e término");
+    return;
+  }
+
   if (valor <= 0 || !data) {
     alert("Preencha valor e data");
     return;
@@ -629,6 +700,8 @@ async function adicionar() {
         corridas,
         data,
         origem,
+        horaInicioDia,
+        horaTerminoDia,
         uid: usuarioAtual.uid,
         email: usuarioAtual.email
       });
@@ -642,6 +715,8 @@ async function adicionar() {
         corridas,
         data,
         origem,
+        horaInicioDia,
+        horaTerminoDia,
         uid: usuarioAtual.uid,
         email: usuarioAtual.email,
         criadoEm: new Date().toISOString()
@@ -664,6 +739,11 @@ function editarCorrida(id) {
   document.getElementById("corridas").value = corrida.corridas || 0;
   document.getElementById("origem").value = corrida.origem || "Uber";
   document.getElementById("data").value = corrida.data;
+  // C13: lançamentos antigos não têm horário, campo fica vazio.
+  let campoInicio = document.getElementById("horaInicioDia");
+  let campoTermino = document.getElementById("horaTerminoDia");
+  if (campoInicio) campoInicio.value = corrida.horaInicioDia || "";
+  if (campoTermino) campoTermino.value = corrida.horaTerminoDia || "";
 
   editandoId = id;
   let botaoSalvarCorrida =
@@ -2974,7 +3054,7 @@ let corridasMes = corridasFirebase.filter(item => {
     
 <div>📅 ${formatarData(item.data)}</div>
 <div>🏷️ ${item.origem || "Sem origem"}</div>
-<div>🛣️ ${item.corridas || 0} corridas</div><div class="dashboard-cards">
+<div>🛣️ ${item.corridas || 0} corridas</div>${linhaGanhoPorHora(item)}<div class="dashboard-cards">
         <br>
         <button onclick="editarCorrida('${item.id}')">✏️ Editar</button>
         <button onclick="excluirCorrida('${item.id}')">🗑️ Excluir</button>
@@ -4813,6 +4893,23 @@ if (mediaDiariaHome) {
   mediaDiariaHome.innerText =
     formatarMoeda(mediaDiariaSemana);
 }
+
+// C13: ganho por hora médio da semana, só dos dias com horário.
+let ganhoHoraHome =
+  document.getElementById("ganhoPorHoraHome");
+
+if (ganhoHoraHome) {
+  let mediaHoraSemana = ganhoPorHoraMedio(minhasSemana);
+  ganhoHoraHome.innerText =
+    mediaHoraSemana === null
+      ? "Informe o horário no lançamento"
+      : formatarMoeda(mediaHoraSemana) + "/h";
+  // C13: convite em fonte menor para caber no cartão sem sobrepor o rótulo.
+  ganhoHoraHome.classList.toggle(
+    "ganho-hora-convite",
+    mediaHoraSemana === null
+  );
+}
 let projecaoMedia =
   document.getElementById("projecaoMedia");
 
@@ -6604,6 +6701,11 @@ function atualizarGraficoLinha() {
 function limparCampos() {
   document.getElementById("valor").value = "";
   document.getElementById("corridas").value = "";
+  // C13: limpa os horários opcionais do dia.
+  let campoInicio = document.getElementById("horaInicioDia");
+  let campoTermino = document.getElementById("horaTerminoDia");
+  if (campoInicio) campoInicio.value = "";
+  if (campoTermino) campoTermino.value = "";
   let agora = new Date();
 
 document.getElementById("data").value =
