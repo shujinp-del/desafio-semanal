@@ -7,7 +7,7 @@
 
   <!-- TELA-FIX: versão no endereço força script e estilo novos
        juntos com este HTML, sem mistura com cache antigo. -->
-  <link rel="stylesheet" href="style.css?v=mms-v16">
+  <link rel="stylesheet" href="style.css?v=mms-v22">
   <link rel="manifest" href="manifest.json">
   <!-- VISUAL3 item 22: favicon e ícone leves, de verdade. -->
   <link rel="icon" href="favicon.ico" sizes="any">
@@ -2100,6 +2100,36 @@ Sua coleção de medalhas e pódios conquistados no MMS.
   class="card resultado-semana-grafico">
 </div>
 
+
+
+
+  <!-- GRAFICO-FIX2: gráficos logo depois do resultado da
+       semana, antes do resumo, para nunca parecerem
+       sumidos abaixo da dobra da tela. -->
+  <div class="card grafico-card-v2">
+    <h3>🏁 Corrida da Semana</h3>
+    <!-- GRAFICO-FIX2: contêiner com altura própria para o
+         gráfico nunca nascer com tamanho zero. -->
+    <div class="grafico-canvas-wrap grafico-canvas-linha">
+      <canvas id="graficoLinha"></canvas>
+    </div>
+    <!-- SEG-FIX: estado vazio claro quando não há lançamento na semana -->
+    <div id="graficoLinhaFallback" class="grafico-fallback" hidden></div>
+    <p id="graficoLinhaVazio" class="subtitulo grafico-aviso" hidden></p>
+  </div>
+
+  <div class="card grafico-card-v2">
+    <h3>🥧 Participação dos motoristas</h3>
+    <!-- GRAFICO-FIX2: contêiner com altura própria e aviso
+         claro quando não há dado ou o gráfico não carrega. -->
+    <div class="grafico-canvas-wrap grafico-canvas-pizza">
+      <canvas id="grafico"></canvas>
+    </div>
+    <div id="graficoPizzaFallback" class="grafico-fallback" hidden></div>
+    <p id="graficoPizzaVazio" class="subtitulo grafico-aviso" hidden></p>
+    <div id="legendaGrafico" class="legenda-grafico"></div>
+  </div>
+
   <div class="card resumo-grafico-v2">
     <h2>📊 Resumo dos Gráficos</h2>
 
@@ -2144,20 +2174,8 @@ Sua coleção de medalhas e pódios conquistados no MMS.
     </div>
   </div>
 
-  <div class="card grafico-card-v2">
-    <h3>🏁 Corrida da Semana</h3>
-    <canvas id="graficoLinha"></canvas>
-    <!-- SEG-FIX: estado vazio claro quando não há lançamento na semana -->
-    <p id="graficoLinhaVazio" class="subtitulo" hidden></p>
-  </div>
-
   <div id="comparativoSemanalCard"></div>
 
-  <div class="card grafico-card-v2">
-    <h3>🥧 Participação dos motoristas</h3>
-    <canvas id="grafico"></canvas>
-    <div id="legendaGrafico" class="legenda-grafico"></div>
-  </div>
 
   <div class="grid-graficos-v2">
     <div class="mini-card">
@@ -2215,7 +2233,7 @@ Sua coleção de medalhas e pódios conquistados no MMS.
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <script type="module" src="script.js?v=mms-v16"></script>
+  <script type="module" src="script.js?v=mms-v22"></script>
 
 </body>
 </html>

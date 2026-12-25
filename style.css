@@ -8922,3 +8922,85 @@ body { overflow-x: hidden; }
   #home.ativa .intel-card,
   .esqueleto-mms span { animation: none; }
 }
+
+/* =========================================================
+   GRAFICO-FIX — gráficos que sumiam (25/12/2026)
+   Contêiner com altura própria, cartão sempre visível e
+   rolagem vertical livre. Paleta nova mantida.
+   ========================================================= */
+
+/* GRAFICO-FIX: overflow-x hidden no body pode travar a
+   rolagem em alguns celulares; clip corta o deslize sem
+   virar contêiner de rolagem. */
+html, body { overflow-x: hidden; overflow-x: clip; }
+
+#graficoTela.ativa { display: block; }
+#graficoTela .grafico-card-v2,
+#graficoTela .insight-card-v2,
+#graficoTela .grid-graficos-v2 {
+  display: block;
+  visibility: visible;
+  opacity: 1;
+}
+#graficoTela .grid-graficos-v2 { display: grid; }
+
+/* GRAFICO-FIX: altura mora no contêiner, não no canvas,
+   para o Chart.js medir certo ao abrir a tela. */
+.grafico-canvas-wrap {
+  position: relative;
+  width: 100%;
+  min-height: 320px;
+}
+.grafico-canvas-linha { height: 320px; }
+.grafico-canvas-pizza { height: 380px; min-height: 380px; }
+.grafico-canvas-wrap canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+  max-height: none;
+}
+
+#graficoTela .grafico-aviso {
+  margin: 12px 0 0;
+  color: var(--mms-cinza-leitura, #c9c9c9);
+  font-size: .95rem;
+  line-height: 1.45;
+}
+
+/* GRAFICO-FIX2: reserva em barras quando o Chart.js não
+   carrega ou falha; cartão nunca fica em branco. */
+.grafico-fallback { display: grid; gap: 10px; padding: 8px 0 4px; }
+.grafico-fallback[hidden] { display: none; }
+.grafico-canvas-wrap[hidden] { display: none; }
+.grafico-fallback-linha {
+  display: grid; grid-template-columns: 72px 1fr auto;
+  align-items: center; gap: 10px; font-size: .9rem;
+}
+.grafico-fallback-rotulo { color: var(--mms-cinza-leitura, #c9c9c9); overflow-wrap: anywhere; }
+.grafico-fallback-trilho {
+  height: 14px; border-radius: 999px;
+  background: rgba(255,255,255,.07); overflow: hidden;
+}
+.grafico-fallback-barra {
+  display: block; height: 100%; min-width: 0;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ff7a18, #ffb347);
+}
+.grafico-fallback-valor { color: #fff; font-weight: 600; white-space: nowrap; }
+
+/* COMPARACAO-FIX: alcance da comparação e aviso quando
+   ainda não há outros motoristas na semana. */
+.comparacao-alcance {
+  margin: 2px 0 12px;
+  color: var(--mms-cinza-leitura, #c9c9c9);
+  font-size: .85rem;
+}
+.comparacao-grupo-titulo { margin-top: 16px; font-weight: 600; }
+.comparacao-aviso {
+  margin: 12px 0 0;
+  color: var(--mms-cinza-leitura, #c9c9c9);
+  font-size: .95rem;
+  line-height: 1.45;
+}

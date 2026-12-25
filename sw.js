@@ -1,12 +1,12 @@
-// VISUAL3: cache novo entrega a etapa 2 visual
-// (deslize lateral, gráficos na paleta, esqueleto).
-const CACHE = "mms-v16";
+// COMPARACAO-FIX3: cache novo entrega a comparação sem
+// duplicar o grupo e a linha com os outros motoristas.
+const CACHE = "mms-v22";
 
 const ARQUIVOS = [
   "./",
   "./index.html",
-  "./style.css?v=mms-v16",
-  "./script.js?v=mms-v16",
+  "./style.css?v=mms-v22",
+  "./script.js?v=mms-v22",
   "./manifest.json",
   "./icon-192.png",
   "./icon-512.png",

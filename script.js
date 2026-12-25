@@ -58,6 +58,91 @@ let metaDesafioAtual = 0;
 let grafico;
 let graficoLinha;
 
+// GRAFICO-FIX: gráfico só nasce com a tela Gráfico visível e
+// com largura real. Antes ele também era criado com a tela
+// escondida (tamanho zero) a cada sincronização, e ao abrir a
+// tela podia ficar em branco/sumir. Funções puras para teste.
+function graficoDeveRenderizarGRAFICO(telaAtiva, larguraCanvas) {
+  return telaAtiva === true && Number(larguraCanvas) > 0;
+}
+function estadoGraficoGRAFICO(quantidadeDados, total, temChart) {
+  if (!temChart) return "sem-chart";
+  if (!Number(quantidadeDados) || !(Number(total) > 0)) return "sem-dados";
+  return "ok";
+}
+function telaGraficoVisivelGRAFICO(canvas) {
+  const tela = document.getElementById("graficoTela");
+  const largura = canvas
+    ? (canvas.parentElement ? canvas.parentElement.clientWidth : canvas.clientWidth)
+    : 0;
+  return graficoDeveRenderizarGRAFICO(
+    !!(tela && tela.classList.contains("ativa")),
+    largura
+  );
+}
+// GRAFICO-FIX2: reserva em barras (CSS) quando o Chart.js
+// não carrega ou falha. O cartão nunca fica em branco nem
+// some: mostra os mesmos números em barras simples.
+// Funções puras para teste.
+function barrasFallbackGRAFICO2(itens) {
+  const limpos = (Array.isArray(itens) ? itens : []).map(item => ({
+    rotulo: String((item && item.rotulo) || ""),
+    valor: Math.max(0, Number(item && item.valor) || 0),
+    texto: String((item && item.texto) || "")
+  }));
+  const maior = limpos.reduce((m, i) => Math.max(m, i.valor), 0);
+  return limpos.map(item => ({
+    ...item,
+    percentual: maior > 0 ? Math.round((item.valor / maior) * 100) : 0
+  }));
+}
+function escaparHtmlGRAFICO2(texto) {
+  return String(texto || "").replace(/[&<>"']/g, c => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;",
+    '"': "&quot;", "'": "&#39;"
+  }[c]));
+}
+function mostrarFallbackGraficoGRAFICO2(idFallback, canvas, itens) {
+  const caixa = document.getElementById(idFallback);
+  if (!caixa) return;
+  const barras = barrasFallbackGRAFICO2(itens);
+  caixa.innerHTML = barras.map(item =>
+    '<div class="grafico-fallback-linha">' +
+      '<span class="grafico-fallback-rotulo">' +
+        escaparHtmlGRAFICO2(item.rotulo) + '</span>' +
+      '<span class="grafico-fallback-trilho">' +
+        '<span class="grafico-fallback-barra" style="width:' +
+          item.percentual + '%"></span></span>' +
+      '<strong class="grafico-fallback-valor">' +
+        escaparHtmlGRAFICO2(item.texto) + '</strong>' +
+    '</div>'
+  ).join("");
+  caixa.hidden = false;
+  if (canvas && canvas.parentElement) {
+    canvas.parentElement.hidden = true;
+  }
+  console.log("MMS-GRAFICO fallback em barras:", idFallback, barras.length, "itens");
+}
+function esconderFallbackGraficoGRAFICO2(idFallback, canvas) {
+  const caixa = document.getElementById(idFallback);
+  if (caixa) { caixa.hidden = true; caixa.innerHTML = ""; }
+  if (canvas && canvas.parentElement) {
+    canvas.parentElement.hidden = false;
+  }
+}
+function mostrarAvisoGraficoGRAFICO(idAviso, mensagem) {
+  const aviso = document.getElementById(idAviso);
+  if (!aviso) return;
+  aviso.hidden = false;
+  aviso.innerText = mensagem;
+}
+function esconderAvisoGraficoGRAFICO(idAviso) {
+  const aviso = document.getElementById(idAviso);
+  if (!aviso) return;
+  aviso.hidden = true;
+  aviso.innerText = "";
+}
+
 /* =====================================================
    HISTÓRICO SEMANAL DOS GRÁFICOS
    ===================================================== */
@@ -262,6 +347,28 @@ function calcularResumoHomeTela(itensSemana, gastosSemana, chaveHoje) {
 // exibição, grupo, meta semanal e totais por semana (valor e
 // número de corridas). Nada de e-mail, origem, horário, gasto
 // ou lançamento individual de outro motorista.
+// COMPARACAO-FIX3: cada semana guarda também "dias", os totais
+// por dia da semana (segunda a domingo, 7 números somados do
+// dia, sem lançamento individual). É o mínimo para a linha
+// Corrida da Semana desenhar os outros motoristas e comparar,
+// sem inventar acumulado estimado. Fica dentro de "semanas",
+// então o hasOnly das regras não muda: não precisa colar
+// regras de novo.
+function indiceDiaSemanaCOMPARACAO(dataTexto) {
+  if (!dataTexto) return -1;
+  const data = new Date(dataTexto + "T00:00:00");
+  if (isNaN(data.getTime())) return -1;
+  return (data.getDay() + 6) % 7;
+}
+
+// COMPARACAO-FIX3: normaliza os totais por dia vindos do
+// documento público. Documento antigo, sem "dias", devolve
+// null (sem histórico diário), nunca zeros inventados.
+function diasPublicosCOMPARACAO(dias) {
+  if (!Array.isArray(dias) || dias.length !== 7) return null;
+  const normalizados = dias.map(valor => numeroSeguro(valor));
+  return normalizados.some(valor => valor > 0) ? normalizados : null;
+}
 function chaveSemanaSEG(dataTexto) {
   if (!dataTexto) return "";
   const data = new Date(dataTexto + "T00:00:00");
@@ -279,13 +386,20 @@ function montarDocumentoRankingPublicoSEG(dados) {
     if (!item || !item.data) continue;
     const chave = chaveSemanaSEG(item.data);
     if (!chave) continue;
-    if (!semanas[chave]) semanas[chave] = { total: 0, corridas: 0 };
+    if (!semanas[chave]) {
+      semanas[chave] = { total: 0, corridas: 0, dias: [0, 0, 0, 0, 0, 0, 0] };
+    }
     semanas[chave].total += numeroSeguro(item.valor);
     semanas[chave].corridas += Math.max(0, Math.round(numeroSeguro(item.corridas)));
+    const indiceDia = indiceDiaSemanaCOMPARACAO(item.data);
+    if (indiceDia >= 0) {
+      semanas[chave].dias[indiceDia] += numeroSeguro(item.valor);
+    }
   }
   const hoje = (dados && dados.hoje) || new Date();
   const semanaAtual = chaveSemanaSEG(chaveDataLocal(hoje));
-  const atual = semanas[semanaAtual] || { total: 0, corridas: 0 };
+  const atual = semanas[semanaAtual] ||
+    { total: 0, corridas: 0, dias: [0, 0, 0, 0, 0, 0, 0] };
   const meta = Math.max(0, numeroSeguro(dados && dados.metaSemanal));
   return {
     uid: String((dados && dados.uid) || ""),
@@ -311,12 +425,15 @@ function rankingDaSemanaPublicoSEG(docs, chaveSemana, grupoId) {
     if (!semana || numeroSeguro(semana.total) <= 0) continue;
     const meta = Math.max(0, numeroSeguro(docPublico.metaSemanal));
     lista.push({
-      uid: docPublico.uid || "",
+      uid: docPublico.uid || docPublico.id || "",
       nome: docPublico.nomeExibicao || "Motorista",
       valor: numeroSeguro(semana.total),
       corridas: Math.max(0, Math.round(numeroSeguro(semana.corridas))),
       meta,
-      progresso: meta > 0 ? Math.round((numeroSeguro(semana.total) / meta) * 100) : 0
+      progresso: meta > 0 ? Math.round((numeroSeguro(semana.total) / meta) * 100) : 0,
+      // COMPARACAO-FIX3: totais por dia para a linha de
+      // comparação; documento antigo sem dias fica null.
+      dias: diasPublicosCOMPARACAO(semana.dias)
     });
   }
   lista.sort((a, b) => b.valor - a.valor);
@@ -341,12 +458,18 @@ function entradaPropriaGraficoSEG(corridasSemana, uid, nome) {
     historico.push({ data: item.data, valor: valorItem, corridas: corridasItem });
   }
   if (!historico.length || valor <= 0) return null;
+  const dias = [0, 0, 0, 0, 0, 0, 0];
+  for (const item of historico) {
+    const indiceDia = indiceDiaSemanaCOMPARACAO(item.data);
+    if (indiceDia >= 0) dias[indiceDia] += numeroSeguro(item.valor);
+  }
   return {
     uid: String(uid || ""),
     nome: String(nome || "Motorista"),
     valor,
     corridas,
-    historico
+    historico,
+    dias: diasPublicosCOMPARACAO(dias)
   };
 }
 
@@ -361,7 +484,8 @@ function mesclarRankingGraficoSEG(rankingPublico, entradaPropria) {
     .map(item => ({
       ...item,
       valor: numeroSeguro(item.valor),
-      historico: Array.isArray(item.historico) ? item.historico : []
+      historico: Array.isArray(item.historico) ? item.historico : [],
+      dias: diasPublicosCOMPARACAO(item.dias)
     }));
   if (entradaPropria) {
     const indice = lista.findIndex(
@@ -374,6 +498,178 @@ function mesclarRankingGraficoSEG(rankingPublico, entradaPropria) {
   return lista;
 }
 // SEG-FIM
+
+// COMPARACAO-FIX: comparação com outros motoristas na tela
+// Gráfico e nos Rankings. Causa do problema: sem grupo, o
+// código zerava o ranking da semana e a tela Gráfico lia só
+// o documento do próprio motorista, então os outros sumiam
+// da comparação mesmo tendo rankingPublico. Agora a
+// comparação geral mostra todos os motoristas que têm
+// documento público com lançamento na semana; o grupo, quando
+// existe, aparece como seção separada e rotulada. Nada de
+// e-mail ou lançamento alheio: só nome e total semanal que o
+// rankingPublico já guarda. Função pura para teste.
+// COMPARACAO-FIX3: grupo com exatamente as mesmas pessoas da
+// comparação geral não se repete embaixo (foto do Andre:
+// França e Andre na geral e de novo em "Seu grupo"). Grupo
+// menor que a geral continua aparecendo, rotulado. Função
+// pura para teste.
+function grupoDuplicadoCOMPARACAO(geral, grupo) {
+  const listaGeral = Array.isArray(geral) ? geral : [];
+  const listaGrupo = Array.isArray(grupo) ? grupo : [];
+  if (!listaGrupo.length) return true;
+  if (listaGrupo.length !== listaGeral.length) return false;
+  const uidsGeral = new Set(
+    listaGeral.map(item => item && item.uid).filter(Boolean).map(String)
+  );
+  return listaGrupo.every(
+    item => item && item.uid && uidsGeral.has(String(item.uid))
+  );
+}
+
+function comparacaoSemanaCOMPARACAO(docs, chaveSemana, grupoId, uidProprio) {
+  const listaDocs = Array.isArray(docs) ? docs : [];
+  const geral = rankingDaSemanaPublicoSEG(listaDocs, chaveSemana, "");
+  const grupo = grupoId
+    ? rankingDaSemanaPublicoSEG(listaDocs, chaveSemana, grupoId)
+    : null;
+  const outrosComDocumento = listaDocs.filter(
+    d => d && (d.uid || d.id) && (d.uid || d.id) !== uidProprio
+  ).length;
+  const outrosNaSemana = geral.filter(
+    item => item.uid && item.uid !== uidProprio
+  ).length;
+  let estado = "com-outros";
+  let aviso = "";
+  if (outrosNaSemana === 0 && outrosComDocumento === 0) {
+    estado = "sem-outros";
+    aviso = "Ainda não há outros motoristas na comparação. " +
+      "Quem já lançava antes entra quando abre o MMS atualizado " +
+      "ou quando o admin abre o MMS e a migração automática " +
+      "cria o documento público dele.";
+  } else if (outrosNaSemana === 0) {
+    estado = "outros-sem-lancamento";
+    aviso = "Outros motoristas já estão no MMS, mas ainda não " +
+      "lançaram nada nesta semana. Quando lançarem, entram " +
+      "nesta comparação.";
+  }
+  // COMPARACAO-FIX3: só mostra a seção do grupo quando ela
+  // traz gente diferente da lista geral.
+  const mostrarGrupo = Boolean(grupo && grupo.length) &&
+    !grupoDuplicadoCOMPARACAO(geral, grupo);
+  return {
+    geral, grupo, mostrarGrupo, estado, aviso,
+    outrosComDocumento, outrosNaSemana
+  };
+}
+// COMPARACAO-FIX2: por que os outros motoristas sumiram?
+// Antes da segurança de 25/12/2026, o MMS lia as corridas
+// de TODO MUNDO (qualquer logado podia ler), então quem tinha
+// lançamento na semana aparecia na comparação mesmo de folga
+// hoje. Depois da segurança, a comparação lê só a coleção
+// rankingPublico, e o documento de cada motorista só nasce
+// quando ELE abre o MMS novo (sincronizarRankingPublicoSEG).
+// Quem está de folga no Natal e não abriu o app depois da
+// segurança ficou sem documento e sumiu da comparação, mesmo
+// tendo lançamento na semana. Não foi a inteligência nem o
+// visual: foi a troca da fonte de dados sem migração.
+//
+// Correção: migração segura pelo admin. O admin já pode ler
+// usuarios e corridas pelas regras (é assim que o backup
+// funciona). Com esses dados ele monta o documento público
+// mínimo (só nome, grupo, meta e totais por semana) de quem
+// ainda não tem documento, sem expor e-mail nem lançamento
+// individual. Documento que já existe nunca é sobrescrito:
+// quem já abriu o app novo continua dono do próprio documento.
+// Função pura para teste: recebe usuarios, corridas e os
+// documentos públicos existentes e devolve só os documentos
+// que faltam criar.
+function montarDocumentosMigracaoCOMPARACAO(usuarios, corridas, docsExistentes, hoje) {
+  const listaUsuarios = Array.isArray(usuarios) ? usuarios : [];
+  const listaCorridas = Array.isArray(corridas) ? corridas : [];
+  const existentes = new Set(
+    (Array.isArray(docsExistentes) ? docsExistentes : [])
+      .map(d => d && (d.uid || d.id))
+      .filter(Boolean)
+      .map(String)
+  );
+  // COMPARACAO-FIX3: documento criado antes desta correção
+  // não tem os totais por dia ("dias") e a linha dele não
+  // aparece na Corrida da Semana. O admin remonta só esses
+  // documentos a partir das corridas que já pode ler;
+  // documento completo continua intocado.
+  const semDias = new Set(
+    (Array.isArray(docsExistentes) ? docsExistentes : [])
+      .filter(d => {
+        if (!d || !(d.uid || d.id)) return false;
+        const semanasDoc = d.semanas || {};
+        const chaves = Object.keys(semanasDoc);
+        if (!chaves.length) return true;
+        return chaves.some(
+          chave => !diasPublicosCOMPARACAO(
+            semanasDoc[chave] && semanasDoc[chave].dias
+          ) && numeroSeguro(semanasDoc[chave] && semanasDoc[chave].total) > 0
+        );
+      })
+      .map(d => String(d.uid || d.id))
+  );
+  // Lançamento antigo pode não ter uid, só e-mail/nome (a
+  // exclusão de conta do admin procura por e-mail). Casa o
+  // lançamento com a ficha pelo uid ou pelo e-mail.
+  const porEmail = {};
+  for (const usuario of listaUsuarios) {
+    if (usuario && usuario.id && usuario.email) {
+      porEmail[String(usuario.email).toLowerCase()] = usuario;
+    }
+  }
+  const corridasPorUsuario = {};
+  const nomePorUsuario = {};
+  for (const item of listaCorridas) {
+    if (!item || !item.data || !item.valor) continue;
+    let uid = item.uid ? String(item.uid) : "";
+    if (!uid && item.email) {
+      const dono = porEmail[String(item.email).toLowerCase()];
+      if (dono) uid = String(dono.id);
+    }
+    if (!uid) continue;
+    if (!corridasPorUsuario[uid]) corridasPorUsuario[uid] = [];
+    corridasPorUsuario[uid].push(item);
+    if (!nomePorUsuario[uid] && item.nome) {
+      nomePorUsuario[uid] = String(item.nome);
+    }
+  }
+  const documentos = [];
+  for (const usuario of listaUsuarios) {
+    if (!usuario || !usuario.id) continue;
+    const uid = String(usuario.id);
+    // Só quem já era motorista de verdade entra: pendente ou
+    // bloqueado não aparecia na comparação antiga como ativo.
+    if (usuario.status !== "ativo" && usuario.status !== "admin") continue;
+    // COMPARACAO-FIX3: existente completo não sobrescreve;
+    // existente sem os totais por dia é remontado uma vez.
+    if (existentes.has(uid) && !semDias.has(uid)) continue;
+    const corridasDele = corridasPorUsuario[uid] || [];
+    // Sem nenhum lançamento, não há o que comparar: não cria
+    // documento vazio nem inventa motorista.
+    if (!corridasDele.length) continue;
+    const nome = usuario.nomeExibicao || nomePorUsuario[uid] ||
+      (usuario.email ? String(usuario.email).split("@")[0] : "Motorista");
+    documentos.push(montarDocumentoRankingPublicoSEG({
+      uid,
+      nomeExibicao: nome,
+      grupoId: usuario.grupoId || "",
+      metaSemanal: usuario.metaSemanal || 0,
+      corridas: corridasDele,
+      hoje
+    }));
+  }
+  return documentos;
+}
+
+// COMPARACAO-FIX: estado da comparação da semana selecionada
+// na tela Gráfico (geral, grupo e aviso), preenchido ao
+// carregar a semana para o cartão do resultado usar.
+let comparacaoGraficoCOMPARACAO = null;
 
 
 // INTEL-INICIO: inteligência do MMS (top 5 aprovado pelo Andre
@@ -1192,6 +1488,11 @@ usuarioLogado.innerText =
   abrirTela("home");
 
   iniciarSincronia();
+
+  // COMPARACAO-FIX2: se for admin, traz de volta para a
+  // comparação quem já lançava antes da segurança e ainda
+  // não abriu o MMS novo. Roda em segundo plano, sem travar.
+  migrarRankingPublicoAdminCOMPARACAO();
 });
 
 // SEG: grava/atualiza o próprio documento público. Só escreve
@@ -1223,20 +1524,102 @@ async function sincronizarRankingPublicoSEG(forcar) {
   }
 }
 
-// SEG: ranking da semana atual só com documentos públicos,
-// restrito ao grupo do usuário (como era antes).
+// COMPARACAO-FIX: ranking da semana atual com TODOS os
+// motoristas que têm rankingPublico (comparação geral), sem
+// esconder quem é de outro grupo ou não tem grupo. Antes,
+// sem grupo o ranking era zerado e os outros sumiam. A
+// entrada própria entra mesmo antes de o documento público
+// voltar do servidor.
 function atualizarRankingPublicoSEG() {
   const chaveAtual = chaveSemanaSEG(chaveDataLocal(new Date()));
-  ranking = (dadosUsuario && dadosUsuario.grupoId)
-    ? rankingDaSemanaPublicoSEG(rankingPublicoDocs, chaveAtual, dadosUsuario.grupoId)
-    : [];
+  const comparacao = comparacaoSemanaCOMPARACAO(
+    rankingPublicoDocs, chaveAtual,
+    (dadosUsuario && dadosUsuario.grupoId) || "",
+    usuarioAtual ? usuarioAtual.uid : ""
+  );
+  ranking = usuarioAtual
+    ? mesclarRankingGraficoSEG(
+        comparacao.geral,
+        entradaPropriaGraficoSEG(
+          corridasFirebase.filter(
+            item => item && chaveSemanaSEG(item.data) === chaveAtual
+          ),
+          usuarioAtual.uid,
+          (dadosUsuario && dadosUsuario.nomeExibicao) ||
+            (usuarioAtual.email ? usuarioAtual.email.split("@")[0] : "Motorista")
+        )
+      )
+    : comparacao.geral;
   atualizarRanking();
   atualizarCampeonatoSemana();
-  atualizarGrafico();
-  atualizarGraficoLinha();
+  // COMPARACAO-FIX: documento público novo (outro motorista
+  // abriu o app) atualiza a tela Gráfico já aberta, em vez
+  // de esperar trocar de semana.
+  if (semanaGraficoCarregada) {
+    carregarSemanaGrafico();
+  } else {
+    atualizarGrafico();
+    atualizarGraficoLinha();
+  }
   atualizarAssistenteMMS();
   atualizarLider();
   atualizarHallFama();
+}
+
+// COMPARACAO-FIX2: migração automática pelo admin, uma vez
+// por abertura do app. Lê usuarios e corridas (o admin já
+// podia ler os dois, é o mesmo acesso do backup) e cria o
+// documento público mínimo de quem ainda não tem, para a
+// comparação voltar a mostrar quem já lançava antes da
+// segurança, mesmo de folga. Não sobrescreve documento
+// existente e não expõe e-mail nem lançamento alheio: só
+// nome, grupo, meta e totais por semana.
+// Precisa da regra nova do rankingPublico permitindo o admin
+// criar o documento de outro motorista (arquivo
+// firestore-regras-comparacao.txt). Sem a regra, a escrita é
+// barrada, nada quebra e tenta de novo na próxima abertura.
+let migracaoComparacaoTentada = false;
+async function migrarRankingPublicoAdminCOMPARACAO() {
+  if (migracaoComparacaoTentada || !usuarioEhAdmin()) return;
+  migracaoComparacaoTentada = true;
+  try {
+    const [usuariosSnap, corridasSnap, publicosSnap] = await Promise.all([
+      getDocs(collection(db, "usuarios")),
+      getDocs(collection(db, "corridas")),
+      getDocs(collection(db, "rankingPublico"))
+    ]);
+    const usuarios = [];
+    usuariosSnap.forEach(docSnap => usuarios.push({ id: docSnap.id, ...docSnap.data() }));
+    const corridas = [];
+    corridasSnap.forEach(docSnap => corridas.push({ id: docSnap.id, ...docSnap.data() }));
+    const existentes = [];
+    publicosSnap.forEach(docSnap => existentes.push({ id: docSnap.id, ...docSnap.data() }));
+    const documentos = montarDocumentosMigracaoCOMPARACAO(
+      usuarios, corridas, existentes, new Date()
+    );
+    let criados = 0;
+    let barrados = 0;
+    for (const documento of documentos) {
+      try {
+        await setDoc(doc(db, "rankingPublico", documento.uid), {
+          ...documento,
+          atualizadoEm: serverTimestamp()
+        });
+        criados++;
+      } catch (erroDoc) {
+        barrados++;
+        console.warn("COMPARACAO-FIX2: documento público não criado para", documento.uid, erroDoc);
+      }
+    }
+    if (documentos.length) {
+      console.log(
+        "COMPARACAO-FIX2: migração do ranking público:",
+        criados, "criados,", barrados, "barrados (regra nova pendente?)"
+      );
+    }
+  } catch (erro) {
+    console.warn("COMPARACAO-FIX2: migração do ranking público não rodou:", erro);
+  }
 }
 
 function iniciarSincronia() {
@@ -2208,6 +2591,17 @@ function abrirTela(id) {
     offsetSemanaGrafico = 0;
 
     carregarSemanaGrafico();
+
+    // GRAFICO-FIX: depois do deslize lateral, garante o
+    // tamanho final dos gráficos já criados.
+    setTimeout(() => {
+      try {
+        if (grafico && grafico.resize) grafico.resize();
+        if (graficoLinha && graficoLinha.resize) graficoLinha.resize();
+      } catch (erroResizeGrafico) {
+        console.warn("GRAFICO-FIX: resize falhou:", erroResizeGrafico);
+      }
+    }, 300);
   }
 
   if (id === "historicoTela") {
@@ -2419,7 +2813,7 @@ function atualizarRanking() {
           </span>
 
           <span class="ranking-nome">
-            ${m.nome}
+            ${escaparHtmlGRAFICO2(m.nome)}
           </span>
         </div>
 
@@ -2451,16 +2845,34 @@ function atualizarCampeonatoSemana() {
 
   if (!div) return;
 
+  // COMPARACAO-FIX: campeonato mostra a comparação geral
+  // (todos os motoristas com rankingPublico na semana) e,
+  // quando ainda não há outros, explica o porquê em vez de
+  // parecer que os motoristas sumiram.
+  const comparacao = comparacaoSemanaCOMPARACAO(
+    rankingPublicoDocs,
+    chaveSemanaSEG(chaveDataLocal(new Date())),
+    (dadosUsuario && dadosUsuario.grupoId) || "",
+    usuarioAtual ? usuarioAtual.uid : ""
+  );
+  const aviso = comparacao.aviso
+    ? `<p class="comparacao-aviso">${escaparHtmlGRAFICO2(comparacao.aviso)}</p>`
+    : "";
+
   if (!ranking || ranking.length === 0) {
 
     div.innerHTML = `
+      <p class="comparacao-alcance">Comparação geral • todos os motoristas do MMS</p>
       <p>Nenhum resultado esta semana ainda. Lance seu dia para entrar no ranking.</p>
+      ${aviso}
     `;
 
     return;
   }
 
-  let html = "";
+  let html = `
+    <p class="comparacao-alcance">Comparação geral • todos os motoristas do MMS</p>
+  `;
 
   let medalhas = ["🥇", "🥈", "🥉"];
 
@@ -2475,7 +2887,7 @@ function atualizarCampeonatoSemana() {
 
         <div class="campeonato-info">
 
-          <strong>${item.nome}</strong><br>
+          <strong>${escaparHtmlGRAFICO2(item.nome)}</strong><br>
 
           💰 ${formatarMoeda(item.valor)}<br>
 
@@ -2488,7 +2900,7 @@ function atualizarCampeonatoSemana() {
 
   });
 
-  div.innerHTML = html;
+  div.innerHTML = html + aviso;
 
 }
 let filtroCorridaAtual = "Todas";
@@ -5534,6 +5946,16 @@ function atualizarResultadoSemanaGrafico() {
 
   if (!card) return;
 
+  // COMPARACAO-FIX: resultado da semana é a comparação com
+  // os outros motoristas. Mostra a lista geral (todos com
+  // rankingPublico e lançamento na semana, até 10), o grupo
+  // em seção separada quando existe e, se ainda não há
+  // outros, explica que eles entram ao abrir o MMS
+  // atualizado e lançar o dia. Nome sempre escapado.
+  const comparacao = comparacaoGraficoCOMPARACAO;
+  const aviso = comparacao && comparacao.aviso
+    ? `<p class="comparacao-aviso">${escaparHtmlGRAFICO2(comparacao.aviso)}</p>`
+    : "";
 
   if (
     !rankingGraficoSemana ||
@@ -5542,21 +5964,47 @@ function atualizarResultadoSemanaGrafico() {
 
     card.innerHTML = `
       <h3>🏆 Resultado da Semana</h3>
-
+      <p class="comparacao-alcance">Comparação geral • todos os motoristas do MMS</p>
       <p>
         Nenhum resultado encontrado
         nesta semana.
       </p>
+      ${aviso}
     `;
 
     return;
 
   }
 
-
   let medalhas =
     ["🥇", "🥈", "🥉"];
 
+  const linhaMotorista = (item, index) => {
+    let ehUsuario =
+      item.uid === usuarioAtual?.uid ||
+      item.email === usuarioAtual?.email;
+    return `
+        <div
+          class="resultado-semana-item
+          ${ehUsuario ? "usuario-atual" : ""}"
+        >
+          <span class="resultado-medalha">
+            ${medalhas[index] || `${index + 1}º`}
+          </span>
+          <div class="resultado-motorista">
+            <strong>
+              ${escaparHtmlGRAFICO2(item.nome)}
+            </strong>
+            <small>
+              ${item.corridas} corridas
+            </small>
+          </div>
+          <strong class="resultado-valor">
+            ${formatarMoeda(item.valor)}
+          </strong>
+        </div>
+      `;
+  };
 
   let html = `
     <div class="resultado-semana-topo">
@@ -5564,6 +6012,7 @@ function atualizarResultadoSemanaGrafico() {
       <div>
         <small>🏆 CAMPEONATO</small>
         <h3>Resultado da Semana</h3>
+        <p class="comparacao-alcance">Comparação geral • todos os motoristas do MMS</p>
       </div>
 
     </div>
@@ -5571,52 +6020,42 @@ function atualizarResultadoSemanaGrafico() {
     <div class="resultado-semana-ranking">
   `;
 
-
   rankingGraficoSemana
-    .slice(0, 3)
+    .slice(0, 10)
     .forEach((item, index) => {
-
-      let ehUsuario =
-        item.uid === usuarioAtual?.uid ||
-        item.email === usuarioAtual?.email;
-
-
-      html += `
-        <div
-          class="resultado-semana-item
-          ${ehUsuario ? "usuario-atual" : ""}"
-        >
-
-          <span class="resultado-medalha">
-            ${medalhas[index]}
-          </span>
-
-          <div class="resultado-motorista">
-
-            <strong>
-              ${item.nome}
-            </strong>
-
-            <small>
-              ${item.corridas} corridas
-            </small>
-
-          </div>
-
-          <strong class="resultado-valor">
-            ${formatarMoeda(item.valor)}
-          </strong>
-
-        </div>
-      `;
-
+      html += linhaMotorista(item, index);
     });
-
 
   html += `
     </div>
+    ${aviso}
   `;
 
+  // COMPARACAO-FIX3: "Seu grupo" só entra se for diferente
+  // da lista geral exibida; mesmas pessoas não se repetem.
+  if (
+    comparacao &&
+    comparacao.grupo &&
+    comparacao.grupo.length > 0 &&
+    comparacao.mostrarGrupo !== false &&
+    !grupoDuplicadoCOMPARACAO(
+      rankingGraficoSemana.slice(0, 10),
+      comparacao.grupo.slice(0, 10)
+    )
+  ) {
+    html += `
+      <p class="comparacao-alcance comparacao-grupo-titulo">Seu grupo</p>
+      <div class="resultado-semana-ranking">
+    `;
+    comparacao.grupo
+      .slice(0, 10)
+      .forEach((item, index) => {
+        html += linhaMotorista(item, index);
+      });
+    html += `
+      </div>
+    `;
+  }
 
   card.innerHTML = html;
 
@@ -5931,18 +6370,26 @@ function atualizarGrafico() {
 
   if (!canvas) return;
 
+  // GRAFICO-FIX: com a tela escondida não cria gráfico de
+  // tamanho zero; ele nasce ao abrir a tela Gráfico.
+  if (!telaGraficoVisivelGRAFICO(canvas)) return;
+
   let dadosGrafico = obterRankingParaGrafico();
   // VISUAL3 item 19: paleta do MMS (laranja, branco,
   // verde, cinza), sem arco-íris.
+  // PIZZA-CORES: cores originais da pizza, de volta a pedido do Andre.
+  // Legenda e fatias usam a mesma lista, na mesma ordem.
   let cores = [
-  "#ff7a18",
-  "#ffb347",
-  "#4ade80",
-  "#f5f5f5",
-  "#a8a8a8",
-  "#ff9d5c",
-  "#2f9e6e",
-  "#d97706"
+  "#2563eb",
+  "#dc2626",
+  "#16a34a",
+  "#facc15",
+  "#9333ea",
+  "#f97316",
+  "#06b6d4",
+  "#ec4899",
+  "#84cc16",
+  "#a855f7"
 ];
 
   let total = dadosGrafico.reduce(
@@ -5950,21 +6397,45 @@ function atualizarGrafico() {
     0
   );
 
-  // SEG-FIX: sem dados na semana, mostra estado vazio claro
-  // em vez de pizza em branco; sem Chart.js, não quebra a tela.
-  if (!dadosGrafico.length || total <= 0 || typeof Chart === "undefined") {
+  // SEG-FIX + GRAFICO-FIX: sem dados ou sem Chart.js, mostra
+  // aviso claro no cartão em vez de sumir em silêncio.
+  const estadoPizza = estadoGraficoGRAFICO(
+    dadosGrafico.length, total, typeof Chart !== "undefined"
+  );
+  console.log("MMS-GRAFICO pizza:", estadoPizza,
+    dadosGrafico.length, "motoristas, total", total);
+  if (estadoPizza !== "ok") {
     if (grafico) {
       grafico.destroy();
       grafico = null;
     }
     const legendaVazia = document.getElementById("legendaGrafico");
-    if (legendaVazia) {
-      legendaVazia.innerHTML =
-        "<p>Sem lançamentos nesta semana ainda. " +
-        "Lance seu dia para ver o gráfico aqui.</p>";
+    if (legendaVazia) legendaVazia.innerHTML = "";
+    if (estadoPizza === "sem-chart" && total > 0) {
+      // GRAFICO-FIX2: sem Chart.js, barras com os mesmos
+      // números (percentual para motorista, valor p/ admin).
+      mostrarFallbackGraficoGRAFICO2(
+        "graficoPizzaFallback", canvas,
+        dadosGrafico.map(m => ({
+          rotulo: m.nome,
+          valor: m.valor,
+          texto: usuarioEhAdmin()
+            ? formatarMoeda(m.valor)
+            : Math.round((m.valor / total) * 100) + "%"
+        }))
+      );
+      esconderAvisoGraficoGRAFICO("graficoPizzaVazio");
+    } else {
+      esconderFallbackGraficoGRAFICO2("graficoPizzaFallback", canvas);
+      mostrarAvisoGraficoGRAFICO(
+        "graficoPizzaVazio",
+        "Sem lançamentos nesta semana ainda. Lance seu dia para ver o gráfico aqui."
+      );
     }
     return;
   }
+  esconderFallbackGraficoGRAFICO2("graficoPizzaFallback", canvas);
+  esconderAvisoGraficoGRAFICO("graficoPizzaVazio");
 
   let dadosPizza = usuarioEhAdmin()
     ? dadosGrafico.map(m => m.valor)
@@ -5999,7 +6470,6 @@ function atualizarGrafico() {
 
       ctx.save();
 
-      ctx.fillStyle = "#ffffff";
       ctx.font = "600 18px system-ui, sans-serif"; // VISUAL3 item 19
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
@@ -6029,6 +6499,15 @@ function atualizarGrafico() {
           props.y + Math.sin(angulo) * raio;
 
         if (!usuarioEhAdmin()) {
+          // PIZZA-CORES: percentual legivel em fatia clara e escura.
+          const corFatia = String(dataset.backgroundColor[index] || "#000000");
+          const r = parseInt(corFatia.slice(1, 3), 16);
+          const g = parseInt(corFatia.slice(3, 5), 16);
+          const b = parseInt(corFatia.slice(5, 7), 16);
+          const luminancia = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+          ctx.fillStyle = luminancia > 0.62 ? "#111111" : "#ffffff";
+          ctx.shadowColor = luminancia > 0.62
+            ? "rgba(255,255,255,0.65)" : "rgba(0,0,0,0.9)";
           ctx.fillText(
             valor + "%",
             x,
@@ -6041,6 +6520,8 @@ function atualizarGrafico() {
     }
   };
 
+  // GRAFICO-FIX: erro ao desenhar não derruba o resto da tela.
+  try {
   grafico = new Chart(canvas.getContext("2d"), {
     type: "pie",
 
@@ -6049,19 +6530,8 @@ function atualizarGrafico() {
 
       datasets: [{
         data: dadosPizza,
-        // VISUAL3 item 19: fatias na paleta do MMS.
-        backgroundColor: [
-          "#ff7a18",
-          "#ffb347",
-          "#4ade80",
-          "#f5f5f5",
-          "#a8a8a8",
-          "#ff9d5c",
-          "#2f9e6e",
-          "#d97706",
-          "#c9c9c9",
-          "#7a4a21"
-        ],
+        // PIZZA-CORES: fatias nas cores originais, iguais a legenda.
+        backgroundColor: cores,
         borderColor: "#0b0b0b",
         borderWidth: 3,
         hoverOffset: 26,
@@ -6114,6 +6584,22 @@ function atualizarGrafico() {
 
     plugins: [pluginPizzaPremium]
   });
+  if (grafico && grafico.resize) grafico.resize();
+  } catch (erroGraficoPizza) {
+    console.warn("MMS-GRAFICO pizza não desenhou:", erroGraficoPizza);
+    grafico = null;
+    mostrarFallbackGraficoGRAFICO2(
+      "graficoPizzaFallback", canvas,
+      dadosGrafico.map(m => ({
+        rotulo: m.nome,
+        valor: m.valor,
+        texto: usuarioEhAdmin()
+          ? formatarMoeda(m.valor)
+          : Math.round((m.valor / total) * 100) + "%"
+      }))
+    );
+    esconderAvisoGraficoGRAFICO("graficoPizzaVazio");
+  }
   let legenda =
   document.getElementById("legendaGrafico");
 
@@ -6225,34 +6711,89 @@ function atualizarGraficoLinha() {
 
   if (!canvas) return;
 
+  // GRAFICO-FIX: com a tela escondida não cria gráfico de
+  // tamanho zero; ele nasce ao abrir a tela Gráfico.
+  if (!telaGraficoVisivelGRAFICO(canvas)) return;
 
-  // SEG-FIX: a linha usa o detalhe dia a dia, que só existe
-  // para o próprio motorista (o público guarda só o total da
-  // semana). Entrada sem histórico não vira linha zerada nem
-  // quebra a função; sem nenhuma linha, estado vazio claro.
+
+  // COMPARACAO-FIX3: a linha usa o detalhe dia a dia do
+  // próprio motorista e os totais por dia ("dias") dos
+  // outros, vindos do rankingPublico. Outro motorista sem
+  // dias (documento antigo, ainda não remontado) não vira
+  // linha inventada; sem nenhuma linha, estado vazio claro.
   let dadosGrafico =
     obterRankingParaGrafico().filter(motorista =>
-      Array.isArray(motorista.historico) &&
-      motorista.historico.length > 0
+      (Array.isArray(motorista.historico) &&
+        motorista.historico.length > 0) ||
+      diasPublicosCOMPARACAO(motorista.dias)
     );
 
   const vazioLinha =
     document.getElementById("graficoLinhaVazio");
 
-  if (!dadosGrafico.length || typeof Chart === "undefined") {
+  const estadoLinha = estadoGraficoGRAFICO(
+    dadosGrafico.length,
+    dadosGrafico.reduce((soma, m) => soma + Number(m.valor || 0), 0),
+    typeof Chart !== "undefined"
+  );
+  console.log("MMS-GRAFICO linha:", estadoLinha,
+    dadosGrafico.length, "motoristas com histórico");
+  if (estadoLinha !== "ok") {
     if (graficoLinha) {
       graficoLinha.destroy();
       graficoLinha = null;
     }
-    if (vazioLinha) {
-      vazioLinha.hidden = false;
-      vazioLinha.innerText =
-        "Sem lançamentos nesta semana ainda. " +
-        "Lance seu dia para ver sua evolução aqui.";
+    if (estadoLinha === "sem-chart" && dadosGrafico.length) {
+      // COMPARACAO-FIX3: sem Chart.js e com comparação,
+      // barras com o total de cada motorista.
+      if (dadosGrafico.length > 1) {
+        mostrarFallbackGraficoGRAFICO2(
+          "graficoLinhaFallback", canvas,
+          dadosGrafico.map(motorista => ({
+            rotulo: motorista.nome,
+            valor: numeroSeguro(motorista.valor),
+            texto: formatarMoeda(motorista.valor)
+          }))
+        );
+        esconderAvisoGraficoGRAFICO("graficoLinhaVazio");
+        return;
+      }
+      // GRAFICO-FIX2: sem Chart.js, barras por dia com os
+      // valores do próprio motorista (Seg a Dom).
+      const inicioFB = obterPeriodoSemanaGrafico().inicio;
+      const porDiaFB = [0, 0, 0, 0, 0, 0, 0];
+      (dadosGrafico[0].historico || []).forEach(item => {
+        if (!item.data) return;
+        const difFB = Math.floor(
+          (new Date(item.data + "T00:00:00").getTime() -
+            inicioFB.getTime()) / 86400000
+        );
+        if (difFB >= 0 && difFB <= 6) {
+          porDiaFB[difFB] += Number(item.valor || 0);
+        }
+      });
+      mostrarFallbackGraficoGRAFICO2(
+        "graficoLinhaFallback", canvas,
+        ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"].map(
+          (dia, i) => ({
+            rotulo: dia,
+            valor: porDiaFB[i],
+            texto: formatarMoeda(porDiaFB[i])
+          })
+        )
+      );
+      esconderAvisoGraficoGRAFICO("graficoLinhaVazio");
+    } else {
+      esconderFallbackGraficoGRAFICO2("graficoLinhaFallback", canvas);
+      mostrarAvisoGraficoGRAFICO(
+        "graficoLinhaVazio",
+        "Sem lançamentos nesta semana ainda. Lance seu dia para ver sua evolução aqui."
+      );
     }
     return;
   }
 
+  esconderFallbackGraficoGRAFICO2("graficoLinhaFallback", canvas);
   if (vazioLinha) {
     vazioLinha.hidden = true;
     vazioLinha.innerText = "";
@@ -6298,37 +6839,47 @@ function atualizarGraficoLinha() {
         [0, 0, 0, 0, 0, 0, 0];
 
 
-      (motorista.historico || []).forEach(item => {
+      if (
+        Array.isArray(motorista.historico) &&
+        motorista.historico.length > 0
+      ) {
+        (motorista.historico || []).forEach(item => {
 
-        if (!item.data) return;
+          if (!item.data) return;
 
-        let data =
-          new Date(
-            item.data + "T00:00:00"
-          );
+          let data =
+            new Date(
+              item.data + "T00:00:00"
+            );
 
+          let diferencaDias =
+            Math.floor(
+              (
+                data.getTime() -
+                inicioSemana.getTime()
+              ) /
+              (1000 * 60 * 60 * 24)
+            );
 
-        let diferencaDias =
-          Math.floor(
-            (
-              data.getTime() -
-              inicioSemana.getTime()
-            ) /
-            (1000 * 60 * 60 * 24)
-          );
+          if (
+            diferencaDias >= 0 &&
+            diferencaDias <= 6
+          ) {
+            valoresPorDia[diferencaDias] +=
+              Number(item.valor || 0);
+          }
 
-
-        if (
-          diferencaDias >= 0 &&
-          diferencaDias <= 6
-        ) {
-
-          valoresPorDia[diferencaDias] +=
-            Number(item.valor || 0);
-
-        }
-
-      });
+        });
+      } else {
+        // COMPARACAO-FIX3: outro motorista entra pelos
+        // totais por dia do documento público (seg a dom).
+        const diasMotorista =
+          diasPublicosCOMPARACAO(motorista.dias) ||
+          [0, 0, 0, 0, 0, 0, 0];
+        diasMotorista.forEach((valorDia, indiceDia) => {
+          valoresPorDia[indiceDia] += numeroSeguro(valorDia);
+        });
+      }
 
 
       /*
@@ -6380,8 +6931,8 @@ function atualizarGraficoLinha() {
   /*
     Paleta para diferenciar os motoristas
   */
-  // VISUAL3 item 19: linhas na paleta do MMS; a primeira
-  // (o próprio motorista) em laranja.
+  // VISUAL3 item 19 + COMPARACAO-FIX3: linhas na paleta do
+  // MMS, uma cor por motorista e legenda com os nomes.
   const coresCorrida = [
     "#ff7a18",
     "#4ade80",
@@ -6421,6 +6972,8 @@ function atualizarGraficoLinha() {
   }
 
 
+  // GRAFICO-FIX: erro ao desenhar não derruba o resto da tela.
+  try {
   graficoLinha =
     new Chart(
       canvas.getContext("2d"),
@@ -6553,6 +7106,21 @@ function atualizarGraficoLinha() {
 
       }
     );
+  if (graficoLinha && graficoLinha.resize) graficoLinha.resize();
+  } catch (erroGraficoLinha) {
+    console.warn("MMS-GRAFICO linha não desenhou:", erroGraficoLinha);
+    graficoLinha = null;
+    // GRAFICO-FIX2: erro no Chart.js vira barras por dia.
+    mostrarFallbackGraficoGRAFICO2(
+      "graficoLinhaFallback", canvas,
+      diasSemana.map((dia, i) => ({
+        rotulo: dia,
+        valor: datasets[0] ? datasets[0].data[i] : 0,
+        texto: formatarMoeda(datasets[0] ? datasets[0].data[i] : 0)
+      }))
+    );
+    esconderAvisoGraficoGRAFICO("graficoLinhaVazio");
+  }
 
 }
 
@@ -7162,9 +7730,12 @@ async function carregarSemanaGrafico() {
   }
 
 
-  // SEG: gráfico usa só as próprias corridas da semana
-  // selecionada; o resultado/ranking daquela semana vem dos
-  // documentos públicos (grupo, ou só o próprio sem grupo).
+  // COMPARACAO-FIX: gráfico usa só as próprias corridas da
+  // semana selecionada; o resultado/comparação daquela semana
+  // vem dos documentos públicos de TODOS os motoristas
+  // (geral), com o grupo como seção separada quando existe.
+  // Antes, sem grupo, lia só o próprio documento e os outros
+  // motoristas sumiam da comparação.
   corridasGraficoSemana =
     corridasFirebase.filter(item => {
       if (!item.data) return false;
@@ -7173,16 +7744,12 @@ async function carregarSemanaGrafico() {
     });
 
   const chaveSemanaGrafico = chaveDataLocal(inicio);
-  if (dadosUsuario && dadosUsuario.grupoId) {
-    rankingGraficoSemana = rankingDaSemanaPublicoSEG(
-      rankingPublicoDocs, chaveSemanaGrafico, dadosUsuario.grupoId
-    );
-  } else {
-    rankingGraficoSemana = rankingDaSemanaPublicoSEG(
-      rankingPublicoDocs.filter(d => (d.uid || d.id) === usuarioAtual.uid),
-      chaveSemanaGrafico, ""
-    );
-  }
+  comparacaoGraficoCOMPARACAO = comparacaoSemanaCOMPARACAO(
+    rankingPublicoDocs, chaveSemanaGrafico,
+    (dadosUsuario && dadosUsuario.grupoId) || "",
+    usuarioAtual.uid
+  );
+  rankingGraficoSemana = comparacaoGraficoCOMPARACAO.geral;
 
   // SEG-FIX: resultado da semana mostra o próprio motorista
   // mesmo sem rankingPublico (regras novas pendentes).
@@ -7204,17 +7771,37 @@ async function carregarSemanaGrafico() {
     da tela Gráficos.
   */
 
-  atualizarGrafico();
+  // GRAFICO-FIX: textos primeiro e cada bloco isolado, para
+  // um erro num gráfico nunca apagar insight, comparativo,
+  // resultado e mini-cartões. Gráficos por último, depois que
+  // a tela já pintou (largura real, fora do deslize).
+  [
+    atualizarInsightSemanaGrafico,
+    atualizarResumoSemanaGrafico,
+    atualizarResultadoSemanaGrafico,
+    atualizarComparativoSemanaGrafico
+  ].forEach(blocoGrafico => {
+    try { blocoGrafico(); }
+    catch (erroBlocoGrafico) {
+      console.warn("GRAFICO-FIX: bloco da tela Gráfico falhou:", erroBlocoGrafico);
+    }
+  });
 
-  atualizarGraficoLinha();
-
-  atualizarInsightSemanaGrafico();
-
-  atualizarResumoSemanaGrafico();
-
-  atualizarResultadoSemanaGrafico();
-
-  atualizarComparativoSemanaGrafico();
+  const desenharGraficosGRAFICO = () => {
+    [atualizarGrafico, atualizarGraficoLinha].forEach(blocoGrafico => {
+      try { blocoGrafico(); }
+      catch (erroBlocoGrafico) {
+        console.warn("GRAFICO-FIX: gráfico falhou:", erroBlocoGrafico);
+      }
+    });
+  };
+  if (typeof requestAnimationFrame === "function") {
+    requestAnimationFrame(() =>
+      requestAnimationFrame(desenharGraficosGRAFICO)
+    );
+  } else {
+    desenharGraficosGRAFICO();
+  }
 
 }
 
@@ -12838,6 +13425,7 @@ window.criarGrupo = criarGrupo;
 window.excluirConta = excluirConta;
 window.removerAdmin = removerAdmin;
 window.baixarBackup = baixarBackup;
+window.migrarRankingPublicoAdminCOMPARACAO = migrarRankingPublicoAdminCOMPARACAO;
 window.pesquisarSemanaHistorico = pesquisarSemanaHistorico;
 window.usarMetaRecomendada = usarMetaRecomendada;
 window.usarMetaConservadora =usarMetaConservadora;
