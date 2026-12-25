@@ -7,7 +7,7 @@
 
   <!-- TELA-FIX: versão no endereço força script e estilo novos
        juntos com este HTML, sem mistura com cache antigo. -->
-  <link rel="stylesheet" href="style.css?v=mms-v10">
+  <link rel="stylesheet" href="style.css?v=mms-v14">
   <link rel="manifest" href="manifest.json">
   <style>
     /* TELA-FIX: estilo essencial da tela inicial já no HTML,
@@ -264,6 +264,17 @@
         📊 Resumo do dia em análise.
       </p>
 
+      <!-- INTEL itens 1 e 2: projeção em cenários com
+           confiança e quanto falta por dia trabalhado/hora.
+           Previsão pelo histórico, nunca promessa. -->
+      <!-- VISUAL item 8: cenários em mini-cartões com selo de
+           confiança; o script monta o conteúdo, contas iguais. -->
+      <div
+        id="assistenteIntel"
+        class="assistente-intel"
+        style="display:none;"
+      ></div>
+
     </div>
 
   </div>
@@ -422,6 +433,32 @@
 
   </div>
 
+
+  <!-- INTEL itens 6 e 7: melhores dias/horários e qual
+       origem rende mais, pelos dados do próprio motorista.
+       Com poucos dados, o cartão diz que ainda está
+       aprendendo em vez de afirmar. -->
+  <div class="home-v3-card intel-card">
+    <div class="titulo-card-linha">
+      <h3>🧠 Inteligência MMS</h3>
+    </div>
+    <!-- VISUAL item 7: três partes com título pequeno e
+         valores destacados; mesmas frases e contas. -->
+    <div class="visual-intel-parte">
+      <h4 class="visual-intel-titulo">Melhores dias</h4>
+      <p id="intelDias" class="intel-linha">
+        🌱 Ainda estou aprendendo seus dias.
+      </p>
+    </div>
+    <div class="visual-intel-parte">
+      <h4 class="visual-intel-titulo">Horários</h4>
+      <p id="intelHorarios" class="intel-linha"></p>
+    </div>
+    <div class="visual-intel-parte">
+      <h4 class="visual-intel-titulo">Origem que rende mais</h4>
+      <div id="intelOrigens" class="intel-linha intel-origens"></div>
+    </div>
+  </div>
 
   <p class="slogan-mms">
     “Persistência realiza sonhos e cria conquistas.”
@@ -2143,28 +2180,30 @@ Sua coleção de medalhas e pódios conquistados no MMS.
 
 </section>
 
+    <!-- VISUAL item 14: data-tela deixa o menu mostrar onde
+         você está (botão da tela atual em laranja). -->
     <nav class="menu" id="menuApp">
-      <button onclick="abrirTela('home')">
+      <button data-tela="home" onclick="abrirTela('home')">
         🏠
         <span>Home</span>
       </button>
 
-      <button onclick="abrirTela('novaCorridaTela')">
+      <button data-tela="novaCorridaTela" onclick="abrirTela('novaCorridaTela')">
         ➕
         <span>Corrida</span>
       </button>
 
-      <button onclick="abrirTela('metasTela')">
+      <button data-tela="metasTela" onclick="abrirTela('metasTela')">
         🎯
         <span>Metas</span>
       </button>
 
-      <button onclick="abrirTela('graficoTela')">
+      <button data-tela="graficoTela" onclick="abrirTela('graficoTela')">
         📊
         <span>Gráfico</span>
       </button>
 
-      <button onclick="abrirTela('maisTela')">
+      <button data-tela="maisTela" onclick="abrirTela('maisTela')">
         ☰
         <span>Mais</span>
       </button>
@@ -2173,7 +2212,7 @@ Sua coleção de medalhas e pódios conquistados no MMS.
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <script type="module" src="script.js?v=mms-v10"></script>
+  <script type="module" src="script.js?v=mms-v14"></script>
 
 </body>
 </html>

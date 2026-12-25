@@ -375,6 +375,614 @@ function mesclarRankingGraficoSEG(rankingPublico, entradaPropria) {
 }
 // SEG-FIM
 
+
+// INTEL-INICIO: inteligência do MMS (top 5 aprovado pelo Andre
+// em 25/12/2026). Funções puras, calculadas no aparelho com os
+// dados que o MMS já coleta. Sem cronômetro, sem repetir valor
+// de ontem, custos fixos fora do lucro e nenhuma promessa de
+// ganho: previsão é estimativa pelo histórico. Com poucos
+// dados, as funções dizem que ainda estão aprendendo em vez de
+// afirmar conclusão falsa. Nunca retornam NaN.
+
+// INTEL: data "AAAA-MM-DD" válida vira Date local; resto, null.
+function dataLocalINTEL(texto) {
+  if (typeof texto !== "string") return null;
+  const partes = texto.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!partes) return null;
+  const data = new Date(
+    Number(partes[1]),
+    Number(partes[2]) - 1,
+    Number(partes[3])
+  );
+  if (
+    data.getFullYear() !== Number(partes[1]) ||
+    data.getMonth() !== Number(partes[2]) - 1 ||
+    data.getDate() !== Number(partes[3])
+  ) {
+    return null;
+  }
+  return data;
+}
+
+// INTEL: segunda-feira da semana de uma data (semana seg-dom).
+function inicioSemanaINTEL(data) {
+  const d = new Date(data);
+  d.setHours(0, 0, 0, 0);
+  const dia = d.getDay(); // 0=domingo ... 6=sábado
+  d.setDate(d.getDate() + (dia === 0 ? -6 : 1 - dia));
+  return d;
+}
+
+// INTEL: dia da semana no padrão seg=1 ... dom=7.
+function diaSemanaINTEL(data) {
+  const dia = data.getDay();
+  return dia === 0 ? 7 : dia;
+}
+
+const NOMES_DIAS_INTEL = {
+  1: "segunda",
+  2: "terça",
+  3: "quarta",
+  4: "quinta",
+  5: "sexta",
+  6: "sábado",
+  7: "domingo"
+};
+
+// INTEL: agrupa lançamentos por dia. Horas do dia usam o maior
+// intervalo lançado naquele dia (Uber e 99 no mesmo dia com um
+// horário só não contam as horas duas vezes).
+function agruparDiasINTEL(lancamentos) {
+  const porDia = {};
+  for (const item of lancamentos || []) {
+    if (!item || !dataLocalINTEL(item.data)) continue;
+    if (!porDia[item.data]) {
+      porDia[item.data] = {
+        data: item.data,
+        total: 0,
+        corridas: 0,
+        horas: null,
+        inicioMinutos: null
+      };
+    }
+    const dia = porDia[item.data];
+    dia.total += numeroSeguro(item.valor);
+    dia.corridas += Math.max(0, Math.round(numeroSeguro(item.corridas)));
+    const horas = horasTrabalhadas(item.horaInicioDia, item.horaTerminoDia);
+    if (horas !== null) {
+      dia.horas = Math.max(dia.horas || 0, horas);
+      const inicio = minutosDoHorario(item.horaInicioDia);
+      if (inicio !== null) {
+        dia.inicioMinutos =
+          dia.inicioMinutos === null
+            ? inicio
+            : Math.min(dia.inicioMinutos, inicio);
+      }
+    }
+  }
+  return Object.values(porDia).sort((a, b) => a.data.localeCompare(b.data));
+}
+
+// INTEL item 1 (base): padrão de trabalho do motorista nas
+// últimas 8 semanas completas — em quais dias da semana ele
+// costuma trabalhar. Semanas antes do primeiro lançamento não
+// contam como folga. "suficiente" exige 3+ semanas observadas.
+function padraoTrabalhoINTEL(lancamentos, hoje) {
+  const referencia = hoje ? new Date(hoje) : new Date();
+  referencia.setHours(0, 0, 0, 0);
+  const inicioAtual = inicioSemanaINTEL(referencia);
+  const dias = agruparDiasINTEL(lancamentos).filter(
+    dia => dataLocalINTEL(dia.data) < inicioAtual
+  );
+  const probabilidadePorDia = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0 };
+  if (!dias.length) {
+    return {
+      semanasObservadas: 0,
+      probabilidadePorDia,
+      diasTipicosSemana: 0,
+      suficiente: false
+    };
+  }
+  const primeiraSemana = inicioSemanaINTEL(dataLocalINTEL(dias[0].data));
+  const semanasDesdeInicio =
+    Math.round((inicioAtual - primeiraSemana) / (7 * 86400000));
+  const semanasObservadas = Math.max(0, Math.min(8, semanasDesdeInicio));
+  if (semanasObservadas <= 0) {
+    return {
+      semanasObservadas: 0,
+      probabilidadePorDia,
+      diasTipicosSemana: 0,
+      suficiente: false
+    };
+  }
+  const janelaInicio = new Date(inicioAtual);
+  janelaInicio.setDate(janelaInicio.getDate() - semanasObservadas * 7);
+  const contagem = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0 };
+  for (const dia of dias) {
+    const data = dataLocalINTEL(dia.data);
+    if (data < janelaInicio) continue;
+    contagem[diaSemanaINTEL(data)] += 1;
+  }
+  let diasTipicosSemana = 0;
+  for (let d = 1; d <= 7; d++) {
+    probabilidadePorDia[d] = Math.min(1, contagem[d] / semanasObservadas);
+    diasTipicosSemana += probabilidadePorDia[d];
+  }
+  return {
+    semanasObservadas,
+    probabilidadePorDia,
+    diasTipicosSemana,
+    suficiente: semanasObservadas >= 3
+  };
+}
+
+// INTEL item 1: quantos dias de trabalho ainda são esperados
+// até domingo, pelo padrão do motorista. Hoje só conta se ele
+// ainda não lançou hoje. Sem padrão suficiente, cai para os
+// dias de calendário e marca que é estimativa simples.
+function diasEsperadosRestantesINTEL(padrao, hoje, jaTrabalhouHoje) {
+  const referencia = hoje ? new Date(hoje) : new Date();
+  const hojeSemana = diaSemanaINTEL(referencia);
+  const calendario = Math.max(
+    0,
+    8 - hojeSemana - (jaTrabalhouHoje ? 1 : 0)
+  );
+  if (!padrao || !padrao.suficiente) {
+    return { dias: calendario, calendario, peloPadrao: false };
+  }
+  let esperado = 0;
+  for (let d = hojeSemana; d <= 7; d++) {
+    if (d === hojeSemana && jaTrabalhouHoje) continue;
+    esperado += numeroSeguro(padrao.probabilidadePorDia[d]);
+  }
+  return { dias: esperado, calendario, peloPadrao: true };
+}
+
+// INTEL item 1: quanto falta por dia trabalhado e por hora.
+// Por hora usa o ganho/hora médio do próprio motorista (só
+// dias com horário lançado); sem horário, horas ficam null e
+// a tela convida a informar, sem inventar número.
+function faltaPorDiaHoraINTEL(dados) {
+  const falta = Math.max(0, numeroSeguro(dados && dados.falta));
+  const hoje = (dados && dados.hoje) || new Date();
+  const lancamentos = (dados && dados.lancamentos) || [];
+  const padrao = padraoTrabalhoINTEL(lancamentos, hoje);
+  const restantes = diasEsperadosRestantesINTEL(
+    padrao,
+    hoje,
+    Boolean(dados && dados.jaTrabalhouHoje)
+  );
+  const dias = restantes.dias;
+  const ganhoHora = ganhoPorHoraMedio(lancamentos);
+  const porDia = falta > 0 && dias > 0 ? falta / dias : 0;
+  return {
+    falta,
+    diasEsperados: dias,
+    diasCalendario: restantes.calendario,
+    peloPadrao: restantes.peloPadrao,
+    semanasObservadas: padrao.semanasObservadas,
+    porDia,
+    ganhoHora: ganhoHora !== null && ganhoHora > 0 ? ganhoHora : null,
+    horasPorDia:
+      porDia > 0 && ganhoHora !== null && ganhoHora > 0
+        ? porDia / ganhoHora
+        : null,
+    horasTotais:
+      falta > 0 && ganhoHora !== null && ganhoHora > 0
+        ? falta / ganhoHora
+        : null
+  };
+}
+
+// INTEL item 2: projeção da semana em 3 cenários com confiança.
+// Com histórico de semanas parecidas (cálculo que já existia),
+// usa os cenários dele. Sem histórico, o reserva NÃO é mais
+// média × 7: é média × dias que o motorista costuma trabalhar
+// (ou calendário, com confiança baixa, enquanto aprende).
+function projecaoSemanaINTEL(dados) {
+  const total = Math.max(0, numeroSeguro(dados && dados.totalSemana));
+  const media = Math.max(0, numeroSeguro(dados && dados.mediaDiaria));
+  const historica = dados && dados.projecaoHistorica;
+  if (
+    historica &&
+    numeroSeguro(historica.semanasUsadas) >= 2 &&
+    numeroSeguro(historica.projecaoProvavel) > 0
+  ) {
+    const provavel = Math.max(total, numeroSeguro(historica.projecaoProvavel));
+    return {
+      conservadora: Math.max(
+        total,
+        Math.min(provavel, numeroSeguro(historica.projecaoConservadora) || provavel)
+      ),
+      provavel,
+      otimista: Math.max(provavel, numeroSeguro(historica.projecaoOtimista) || provavel),
+      confianca: historica.confianca || "baixa",
+      semanasUsadas: numeroSeguro(historica.semanasUsadas),
+      peloHistorico: true,
+      semDados: false
+    };
+  }
+  const restantes = diasEsperadosRestantesINTEL(
+    dados && dados.padrao,
+    (dados && dados.hoje) || new Date(),
+    Boolean(dados && dados.jaTrabalhouHoje)
+  );
+  if (media <= 0) {
+    return {
+      conservadora: total,
+      provavel: total,
+      otimista: total,
+      confianca: "baixa",
+      semanasUsadas: 0,
+      peloHistorico: false,
+      semDados: total <= 0
+    };
+  }
+  const provavel = total + media * restantes.dias;
+  return {
+    conservadora: total + media * Math.max(0, restantes.dias - 1),
+    provavel,
+    otimista:
+      total +
+      media * Math.min(restantes.calendario, restantes.dias + 1),
+    confianca: "baixa",
+    semanasUsadas: 0,
+    peloHistorico: false,
+    semDados: false
+  };
+}
+
+// INTEL item 6: melhores dias da semana e faixas de horário
+// pelos dados do próprio motorista. Dia/faixa só vira
+// "conclusão" com 3+ dias registrados; abaixo disso aparece
+// como aprendizado, sem afirmar que é o melhor.
+function melhoresDiasHorariosINTEL(lancamentos) {
+  const dias = agruparDiasINTEL(lancamentos);
+  const porDiaSemana = {};
+  const faixas = {
+    madrugada: { nome: "madrugada", dias: 0, total: 0, horas: 0 },
+    manha: { nome: "manhã", dias: 0, total: 0, horas: 0 },
+    tarde: { nome: "tarde", dias: 0, total: 0, horas: 0 },
+    noite: { nome: "noite", dias: 0, total: 0, horas: 0 }
+  };
+  let diasComHorario = 0;
+  for (const dia of dias) {
+    const data = dataLocalINTEL(dia.data);
+    const chave = diaSemanaINTEL(data);
+    if (!porDiaSemana[chave]) {
+      porDiaSemana[chave] = {
+        diaSemana: chave,
+        nome: NOMES_DIAS_INTEL[chave],
+        dias: 0,
+        total: 0,
+        diasComHorario: 0,
+        totalComHorario: 0,
+        horas: 0
+      };
+    }
+    const grupo = porDiaSemana[chave];
+    grupo.dias += 1;
+    grupo.total += dia.total;
+    if (dia.horas) {
+      diasComHorario += 1;
+      grupo.diasComHorario += 1;
+      grupo.totalComHorario += dia.total;
+      grupo.horas += dia.horas;
+      const horaInicio = Math.floor((dia.inicioMinutos || 0) / 60);
+      const faixa =
+        horaInicio < 6
+          ? faixas.madrugada
+          : horaInicio < 12
+            ? faixas.manha
+            : horaInicio < 18
+              ? faixas.tarde
+              : faixas.noite;
+      faixa.dias += 1;
+      faixa.total += dia.total;
+      faixa.horas += dia.horas;
+    }
+  }
+  const listaDias = Object.values(porDiaSemana)
+    .map(grupo => ({
+      ...grupo,
+      mediaDia: grupo.dias > 0 ? grupo.total / grupo.dias : 0,
+      ganhoHora: grupo.horas > 0 ? grupo.totalComHorario / grupo.horas : null,
+      conclusivo: grupo.dias >= 3
+    }))
+    .sort((a, b) => b.mediaDia - a.mediaDia);
+  const listaFaixas = Object.values(faixas)
+    .filter(faixa => faixa.dias > 0)
+    .map(faixa => ({
+      ...faixa,
+      mediaDia: faixa.dias > 0 ? faixa.total / faixa.dias : 0,
+      ganhoHora: faixa.horas > 0 ? faixa.total / faixa.horas : null,
+      conclusivo: faixa.dias >= 3
+    }))
+    .sort((a, b) => (b.ganhoHora || 0) - (a.ganhoHora || 0));
+  const diasConclusivos = listaDias.filter(dia => dia.conclusivo);
+  const faixasConclusivas = listaFaixas.filter(faixa => faixa.conclusivo);
+  return {
+    totalDias: dias.length,
+    diasComHorario,
+    diasSemana: listaDias,
+    faixas: listaFaixas,
+    melhorDia: diasConclusivos.length ? diasConclusivos[0] : null,
+    piorDia:
+      diasConclusivos.length > 1
+        ? diasConclusivos[diasConclusivos.length - 1]
+        : null,
+    melhorFaixa: faixasConclusivas.length ? faixasConclusivas[0] : null,
+    suficiente: diasConclusivos.length >= 2
+  };
+}
+
+// INTEL item 7: qual origem rende mais (Uber x 99 x Particular)
+// nas últimas 4 semanas: total, por corrida e por hora. Quando
+// duas origens dividem o mesmo dia e um horário só, as horas
+// são divididas na proporção do valor e o resultado é marcado
+// como aproximado — a tela avisa, sem fingir precisão.
+function rendimentoOrigensINTEL(lancamentos, hoje) {
+  const referencia = hoje ? new Date(hoje) : new Date();
+  referencia.setHours(0, 0, 0, 0);
+  const inicioJanela = new Date(referencia);
+  inicioJanela.setDate(inicioJanela.getDate() - 27);
+  const origens = ["Uber", "99", "Particular"];
+  const resumo = {};
+  for (const origem of origens) {
+    resumo[origem] = {
+      origem,
+      total: 0,
+      corridas: 0,
+      lancamentos: 0,
+      dias: new Set(),
+      diasComHorario: new Set(),
+      totalComHorario: 0,
+      horas: 0,
+      aproximado: false
+    };
+  }
+  const porDia = {};
+  for (const item of lancamentos || []) {
+    if (!item || !origens.includes(item.origem)) continue;
+    const data = dataLocalINTEL(item.data);
+    if (!data || data < inicioJanela || data > referencia) continue;
+    if (!porDia[item.data]) porDia[item.data] = [];
+    porDia[item.data].push(item);
+    const grupo = resumo[item.origem];
+    grupo.total += numeroSeguro(item.valor);
+    grupo.corridas += Math.max(0, Math.round(numeroSeguro(item.corridas)));
+    grupo.lancamentos += 1;
+    grupo.dias.add(item.data);
+  }
+  for (const [dataTexto, itensDia] of Object.entries(porDia)) {
+    let horasDia = null;
+    for (const item of itensDia) {
+      const horas = horasTrabalhadas(item.horaInicioDia, item.horaTerminoDia);
+      if (horas !== null) horasDia = Math.max(horasDia || 0, horas);
+    }
+    if (!horasDia) continue;
+    const totalDia = itensDia.reduce(
+      (soma, item) => soma + numeroSeguro(item.valor),
+      0
+    );
+    const origensDia = new Set(itensDia.map(item => item.origem));
+    for (const item of itensDia) {
+      const grupo = resumo[item.origem];
+      const fracao =
+        origensDia.size > 1 && totalDia > 0
+          ? numeroSeguro(item.valor) / totalDia
+          : 1;
+      grupo.horas += horasDia * fracao;
+      grupo.totalComHorario += numeroSeguro(item.valor);
+      grupo.diasComHorario.add(dataTexto);
+      if (origensDia.size > 1) grupo.aproximado = true;
+    }
+  }
+  const lista = origens
+    .map(origem => {
+      const grupo = resumo[origem];
+      return {
+        origem,
+        total: grupo.total,
+        corridas: grupo.corridas,
+        lancamentos: grupo.lancamentos,
+        dias: grupo.dias.size,
+        diasComHorario: grupo.diasComHorario.size,
+        horas: grupo.horas,
+        porCorrida:
+          grupo.corridas > 0 ? grupo.total / grupo.corridas : null,
+        ganhoHora:
+          grupo.horas > 0 ? grupo.totalComHorario / grupo.horas : null,
+        aproximado: grupo.aproximado,
+        conclusivo: grupo.diasComHorario.size >= 2 && grupo.horas >= 4
+      };
+    })
+    .filter(grupo => grupo.lancamentos > 0)
+    .sort((a, b) => b.total - a.total);
+  const conclusivas = lista
+    .filter(grupo => grupo.conclusivo && grupo.ganhoHora !== null)
+    .sort((a, b) => b.ganhoHora - a.ganhoHora);
+  return {
+    origens: lista,
+    melhorPorHora: conclusivas.length >= 2 ? conclusivas[0] : null,
+    algumAproximado: lista.some(grupo => grupo.aproximado)
+  };
+}
+
+// INTEL item 11: gasto fora do padrão por categoria. Compara a
+// semana atual com a média semanal das 4 semanas completas
+// anteriores (só semanas depois do primeiro gasto contam).
+// Avisa só quando passa de 40% acima E pelo menos R$ 50 acima,
+// para não apitar por trocado. Nunca bloqueia lançamento.
+function gastoForaPadraoINTEL(gastos, hoje) {
+  const referencia = hoje ? new Date(hoje) : new Date();
+  referencia.setHours(0, 0, 0, 0);
+  const inicioAtual = inicioSemanaINTEL(referencia);
+  const validos = (gastos || []).filter(
+    gasto => gasto && dataLocalINTEL(gasto.data) && numeroSeguro(gasto.valor) > 0
+  );
+  if (!validos.length) {
+    return { alertas: [], semanasBase: 0, suficiente: false };
+  }
+  const primeiro = validos
+    .map(gasto => dataLocalINTEL(gasto.data))
+    .sort((a, b) => a - b)[0];
+  const primeiraSemana = inicioSemanaINTEL(primeiro);
+  const semanasCompletas = Math.round(
+    (inicioAtual - primeiraSemana) / (7 * 86400000)
+  );
+  const semanasBase = Math.max(0, Math.min(4, semanasCompletas));
+  if (semanasBase < 3) {
+    return { alertas: [], semanasBase, suficiente: false };
+  }
+  const inicioBase = new Date(inicioAtual);
+  inicioBase.setDate(inicioBase.getDate() - semanasBase * 7);
+  const atualPorCategoria = {};
+  const basePorCategoria = {};
+  for (const gasto of validos) {
+    const data = dataLocalINTEL(gasto.data);
+    const categoria = String(gasto.categoria || "outros");
+    if (data >= inicioAtual && data <= referencia) {
+      atualPorCategoria[categoria] =
+        (atualPorCategoria[categoria] || 0) + numeroSeguro(gasto.valor);
+    } else if (data >= inicioBase && data < inicioAtual) {
+      basePorCategoria[categoria] =
+        (basePorCategoria[categoria] || 0) + numeroSeguro(gasto.valor);
+    }
+  }
+  const alertas = [];
+  for (const [categoria, atual] of Object.entries(atualPorCategoria)) {
+    const media = (basePorCategoria[categoria] || 0) / semanasBase;
+    if (media <= 0) continue;
+    const diferenca = atual - media;
+    if (atual >= media * 1.4 && diferenca >= 50) {
+      alertas.push({
+        categoria,
+        atual,
+        mediaSemanal: media,
+        diferenca,
+        percentualAcima: Math.round((diferenca / media) * 100)
+      });
+    }
+  }
+  alertas.sort((a, b) => b.diferenca - a.diferenca);
+  return { alertas, semanasBase, suficiente: true };
+}
+// INTEL-FIM
+
+
+// INTEL: lançamentos do próprio motorista (base de todas as
+// contas de inteligência; nunca dado de outro motorista).
+function minhasCorridasINTEL() {
+  if (!usuarioAtual) return [];
+  return (corridasFirebase || []).filter(
+    item =>
+      item &&
+      (item.uid === usuarioAtual.uid || item.email === usuarioAtual.email)
+  );
+}
+
+// INTEL itens 6 e 7: cartão "Inteligência MMS" na tela
+// inicial, abaixo das origens. Mostra melhores dias/horários
+// e qual origem rende mais, sempre com aviso quando ainda há
+// poucos dados. Sem pressão e sem promessa de ganho.
+function atualizarInteligenciaHome() {
+  const caixaDias = document.getElementById("intelDias");
+  const caixaHorarios = document.getElementById("intelHorarios");
+  const caixaOrigens = document.getElementById("intelOrigens");
+  if (!caixaDias || !caixaHorarios || !caixaOrigens) return;
+  if (!usuarioAtual) {
+    caixaDias.innerText = "Entre para ver sua inteligência.";
+    caixaHorarios.innerText = "";
+    caixaOrigens.innerText = "";
+    return;
+  }
+  const minhas = minhasCorridasINTEL();
+
+  // INTEL item 6: melhores dias e horários.
+  const dias = melhoresDiasHorariosINTEL(minhas);
+  if (!dias.totalDias) {
+    caixaDias.innerText =
+      "🌱 Ainda estou aprendendo: lance seus dias e eu descubro seus melhores dias da semana.";
+  } else if (dias.melhorDia) {
+    // VISUAL item 7: mesma frase, dia e valores destacados.
+    // Só entram nomes fixos e valores formatados, sem texto
+    // digitado pelo usuário.
+    let texto =
+      `📅 Seu dia mais forte é <strong class="visual-destaque">${dias.melhorDia.nome}</strong> ` +
+      `(média de <strong class="visual-valor">${formatarMoeda(dias.melhorDia.mediaDia)}</strong> em ${dias.melhorDia.dias} dias` +
+      (dias.melhorDia.ganhoHora !== null
+        ? `, <strong class="visual-valor">${formatarMoeda(dias.melhorDia.ganhoHora)}/h</strong>`
+        : "") +
+      `).`;
+    if (dias.piorDia && dias.piorDia.diaSemana !== dias.melhorDia.diaSemana) {
+      texto +=
+        ` O mais fraco é <strong class="visual-destaque">${dias.piorDia.nome}</strong> ` +
+        `(média de <strong class="visual-valor">${formatarMoeda(dias.piorDia.mediaDia)}</strong>).`;
+    }
+    caixaDias.innerHTML = texto;
+  } else {
+    caixaDias.innerText =
+      `🌱 Ainda estou aprendendo seus dias: ${dias.totalDias} dia(s) lançado(s). ` +
+      "Com 3 dias de cada dia da semana, eu aponto o mais forte sem chutar.";
+  }
+  if (dias.melhorFaixa) {
+    // VISUAL item 7: faixa e ganho/hora destacados.
+    caixaHorarios.innerHTML =
+      `⏰ Começando de <strong class="visual-destaque">${dias.melhorFaixa.nome}</strong>, seu ganho é de ` +
+      `<strong class="visual-valor">${formatarMoeda(dias.melhorFaixa.ganhoHora)}/h</strong> ` +
+      `(${dias.melhorFaixa.dias} dias com horário).`;
+  } else if (dias.diasComHorario > 0) {
+    caixaHorarios.innerText =
+      `⏰ ${dias.diasComHorario} dia(s) com horário lançado(s). ` +
+      "Continue informando começo e fim para eu descobrir seu melhor horário.";
+  } else {
+    caixaHorarios.innerText =
+      "⏰ Informe o horário de começo e fim no lançamento para eu descobrir seu melhor horário.";
+  }
+
+  // INTEL item 7: qual origem rende mais nas últimas 4 semanas.
+  const rendimento = rendimentoOrigensINTEL(minhas, new Date());
+  if (!rendimento.origens.length) {
+    caixaOrigens.innerText =
+      "💰 Sem lançamentos nas últimas 4 semanas para comparar Uber, 99 e Particular.";
+    return;
+  }
+  // VISUAL item 7: cada origem vira uma linha com nome de um
+  // lado e valores alinhados do outro; a que rende mais por
+  // hora ganha destaque verde. Mesmos números de antes.
+  const linhas = rendimento.origens.map(grupo => {
+    let valores = `<strong class="visual-valor">${formatarMoeda(grupo.total)}</strong>`;
+    if (grupo.porCorrida !== null) {
+      valores += ` • ${formatarMoeda(grupo.porCorrida)}/corrida`;
+    }
+    if (grupo.ganhoHora !== null) {
+      valores += ` • ${formatarMoeda(grupo.ganhoHora)}/h`;
+    }
+    const vencedora =
+      rendimento.melhorPorHora &&
+      rendimento.melhorPorHora.origem === grupo.origem;
+    return `<div class="visual-origem-linha${vencedora ? " visual-origem-vencedora" : ""}">` +
+      `<span class="visual-origem-nome">${grupo.origem}</span>` +
+      `<span class="visual-origem-valores">${valores}</span></div>`;
+  });
+  let textoOrigens = linhas.join("");
+  if (rendimento.melhorPorHora) {
+    textoOrigens +=
+      `<p class="visual-intel-nota">🏆 Por hora, <strong class="visual-destaque-verde">${rendimento.melhorPorHora.origem}</strong> rende mais ` +
+      `nos seus lançamentos (<strong class="visual-valor">${formatarMoeda(rendimento.melhorPorHora.ganhoHora)}/h</strong>).</p>`;
+  } else {
+    textoOrigens +=
+      '<p class="visual-intel-nota">🌱 Ainda faltam dias com horário para dizer qual origem rende mais por hora.</p>';
+  }
+  if (rendimento.algumAproximado) {
+    textoOrigens +=
+      '<p class="visual-intel-nota">ℹ️ Quando duas origens dividem o mesmo dia e horário, o ganho/hora é aproximado.</p>';
+  }
+  caixaOrigens.innerHTML = textoOrigens;
+}
+
+
 // B9: corridas precisam ser número inteiro maior ou igual a zero.
 function corridasValidas(valor) {
   if (valor === "" || valor === null || valor === undefined) return true;
@@ -1150,15 +1758,22 @@ function atualizarMetaReal() {
 
   let hoje = new Date();
 
-  let diaSemana = hoje.getDay();
-
-  // A3: conta hoje e todos os dias até domingo.
-  let diasRestantes =
-    diasRestantesNaSemana(hoje);
+  // INTEL item 1: divide pelo que falta nos dias que o
+  // motorista costuma trabalhar (padrão histórico), não nos
+  // dias de calendário. Sem padrão suficiente, usa o
+  // calendário como antes.
+  let jaTrabalhouHojeMeta = minhasSemana.some(
+    item => item.data === chaveDataLocal(hoje)
+  );
+  let restantesIntel = diasEsperadosRestantesINTEL(
+    padraoTrabalhoINTEL(minhasCorridasINTEL(), hoje),
+    hoje,
+    jaTrabalhouHojeMeta
+  );
+  let diasRestantes = restantesIntel.dias;
 
   let porDia =
-    faltam /
-    Math.max(1, diasRestantes);
+    diasRestantes > 0 ? faltam / diasRestantes : 0;
 
   document.getElementById(
     "metaRealDesejada"
@@ -1194,8 +1809,9 @@ function atualizarMetaReal() {
     status.innerText =
       "🏆 Meta real alcançada!";
   } else {
-    status.innerText =
-      `🚖 Restam ${diasRestantes} dia(s) para concluir a meta.`;
+    status.innerText = restantesIntel.peloPadrao
+      ? `🚖 Nos seus dias normais de trabalho até domingo, são cerca de ${formatarMoeda(porDia)} por dia trabalhado.`
+      : `🚖 Restam ${diasRestantes} dia(s) para concluir a meta.`;
   }
 
 }
@@ -1501,6 +2117,32 @@ function abrirTela(id) {
     tela.classList.add("ativa");
   }
 
+  // VISUAL item 14: menu inferior mostra onde você está.
+  // Telas internas acendem a seção delas (quase tudo vive
+  // dentro de "Mais"); login não acende nenhum botão.
+  const secaoMenuVISUAL = {
+    home: "home",
+    novaCorridaTela: "novaCorridaTela",
+    metasTela: "metasTela",
+    graficoTela: "graficoTela",
+    maisTela: "maisTela",
+    contaTela: "maisTela",
+    grupoTela: "maisTela",
+    gastosTela: "maisTela",
+    desafiosTela: "maisTela",
+    conquistasTela: "maisTela",
+    minhasTela: "maisTela",
+    rankingTela: "maisTela",
+    historicoTela: "maisTela",
+    adminTela: "maisTela"
+  }[id];
+  document.querySelectorAll("#menuApp button[data-tela]").forEach(botao => {
+    const ativo = botao.dataset.tela === secaoMenuVISUAL;
+    botao.classList.toggle("visual-menu-ativo", ativo);
+    if (ativo) botao.setAttribute("aria-current", "page");
+    else botao.removeAttribute("aria-current");
+  });
+
   /* =========================
      HOME
      ========================= */
@@ -1660,6 +2302,8 @@ if (usuarioLogado) {
   atualizarHallFama();
   atualizarAssistenteMMS();
   atualizarMetricas();
+  // INTEL itens 6 e 7: cartão de inteligência da home.
+  atualizarInteligenciaHome();
   atualizarHistoricoMensalCards();
   carregarGrupo();
   atualizarGrafico();
@@ -2363,13 +3007,19 @@ function obterInsightMeta(
   projecaoFinal,
   metaReal,
   necessarioPorDia,
-  diasRestantes
+  diasRestantes,
+  mostraFaltaIntel
 ) {
 
+  // INTEL item 1: dias restantes podem ser os dias normais de
+  // trabalho (número quebrado = média do padrão), não só
+  // dias de calendário.
   const textoDias =
     diasRestantes === 1
-      ? "no próximo 1 dia"
-      : `nos próximos ${diasRestantes} dias`;
+      ? "no seu próximo dia de trabalho"
+      : Number.isInteger(diasRestantes)
+        ? `nos próximos ${diasRestantes} dias`
+        : "nos seus dias normais de trabalho até domingo";
 
   // Nenhuma meta configurada
   if (meta <= 0) {
@@ -2420,16 +3070,23 @@ if (diferencaProjecao >= 0) {
   };
 }
 
+  // VISUAL-FIX: quando a linha de inteligência abaixo já
+  // explica quanto falta por dia trabalhado, o topo não
+  // repete os mesmos valores; só dá o contexto. Sem a
+  // linha de baixo (ex.: sem dias de trabalho até domingo),
+  // o topo continua mostrando a falta, como antes.
   // Está perto da meta: falta até 10%
   if (faltaAtual <= metaReal * 0.10) {
     return {
       prioridade: 85,
       titulo: `🎯 Você está muito perto!\n${formatarMoeda(projecaoFinal)}`,
-      linha1:
-        `Faltam ${formatarMoeda(faltaAtual)} para atingir sua meta.`,
-      linha2:
-        `Fazendo cerca de ${formatarMoeda(necessarioPorDia)} por dia ` +
-        `${textoDias}, você consegue.`,
+      linha1: mostraFaltaIntel
+        ? "Sua projeção está pertinho da meta real da semana."
+        : `Faltam ${formatarMoeda(faltaAtual)} para atingir sua meta.`,
+      linha2: mostraFaltaIntel
+        ? "Veja abaixo quanto falta por dia trabalhado."
+        : `Fazendo cerca de ${formatarMoeda(necessarioPorDia)} por dia ` +
+          `${textoDias}, você consegue.`,
       classe: "assistente-amarelo"
     };
   }
@@ -2438,11 +3095,13 @@ if (diferencaProjecao >= 0) {
   return {
     prioridade: 90,
     titulo: `📉 Vamos recuperar o ritmo\n${formatarMoeda(projecaoFinal)}`,
-    linha1:
-      `Ainda faltam ${formatarMoeda(faltaAtual)} para sua meta.`,
-    linha2:
-      `Será preciso fazer cerca de ${formatarMoeda(necessarioPorDia)} por dia ` +
-      `${textoDias}.`,
+    linha1: mostraFaltaIntel
+      ? "Sua projeção está abaixo da meta real da semana."
+      : `Ainda faltam ${formatarMoeda(faltaAtual)} para sua meta.`,
+    linha2: mostraFaltaIntel
+      ? "Veja abaixo quanto falta por dia trabalhado."
+      : `Será preciso fazer cerca de ${formatarMoeda(necessarioPorDia)} por dia ` +
+        `${textoDias}.`,
     classe: "assistente-vermelho"
   };
 }
@@ -3115,34 +3774,89 @@ console.log(JSON.stringify(analiseHistorica, null, 2));
       ? totalSemana / diasTrabalhados
       : 0;
 
-  let projecaoFinal =
-  mediaDiaria * 7;
+  const hoje = new Date();
 
-if (
-  projecaoHistorica &&
-  projecaoHistorica.semanasUsadas >= 3 &&
-  projecaoHistorica.projecaoProvavel > 0
-) {
-  projecaoFinal =
-    projecaoHistorica.projecaoProvavel;
-}
-    const hoje = new Date();
-
-let diaSemana = hoje.getDay();
-
-// domingo = 0
-if (diaSemana === 0) {
-  diaSemana = 7;
-}
-
-let diasRestantes =
-  Math.max(1, 8 - diaSemana);
+  // INTEL itens 1 e 2: padrão de trabalho do motorista,
+  // projeção em cenários com confiança e quanto falta por
+  // dia trabalhado e por hora. O reserva antigo (média × 7)
+  // inflava quem folga; agora usa os dias normais dele.
+  let minhasTodasIntel = minhasCorridasINTEL();
+  let jaTrabalhouHojeIntel = minhasSemana.some(
+    item => item.data === chaveDataLocal(hoje)
+  );
+  let padraoIntel = padraoTrabalhoINTEL(minhasTodasIntel, hoje);
+  let projecaoIntel = projecaoSemanaINTEL({
+    totalSemana,
+    mediaDiaria,
+    projecaoHistorica,
+    padrao: padraoIntel,
+    hoje,
+    jaTrabalhouHoje: jaTrabalhouHojeIntel
+  });
+  let projecaoFinal = projecaoIntel.provavel;
 
 let faltaParaMeta =
   Math.max(0, metaReal - totalSemana);
 
-let necessarioPorDia =
-  faltaParaMeta / diasRestantes;
+let faltaIntel = faltaPorDiaHoraINTEL({
+  falta: faltaParaMeta,
+  lancamentos: minhasTodasIntel,
+  hoje,
+  jaTrabalhouHoje: jaTrabalhouHojeIntel
+});
+
+let diasRestantes = faltaIntel.diasEsperados;
+
+let necessarioPorDia = faltaIntel.porDia;
+
+  // INTEL itens 1 e 2: linhas extras do assistente com os
+  // cenários, a confiança e o falta por dia/hora, sem
+  // pressão e deixando claro que previsão não é promessa.
+  let intelEl = document.getElementById("assistenteIntel");
+  if (intelEl) {
+    // VISUAL item 8: mesmos cenários e mesma frase do falta,
+    // agora em mini-cartões com selo de confiança para ler de
+    // relance. Só entram valores formatados e palavras fixas.
+    let partesIntel = [];
+    if (!projecaoIntel.semDados && totalSemana > 0) {
+      partesIntel.push(
+        '<div class="visual-cenarios-topo">' +
+          '<span class="visual-cenarios-titulo">📊 Projeção da semana</span>' +
+          `<span class="visual-selo-confianca">confiança ${projecaoIntel.confianca}</span>` +
+        "</div>" +
+        '<div class="visual-cenarios">' +
+          '<div class="visual-cenario">' +
+            '<small>Conservadora</small>' +
+            `<strong class="visual-valor">${formatarMoeda(projecaoIntel.conservadora)}</strong>` +
+          "</div>" +
+          '<div class="visual-cenario visual-cenario-provavel">' +
+            '<small>Provável</small>' +
+            `<strong class="visual-valor">${formatarMoeda(projecaoIntel.provavel)}</strong>` +
+          "</div>" +
+          '<div class="visual-cenario">' +
+            '<small>Otimista</small>' +
+            `<strong class="visual-valor">${formatarMoeda(projecaoIntel.otimista)}</strong>` +
+          "</div>" +
+        "</div>" +
+        '<p class="visual-intel-nota">Previsão pelo seu histórico, não é promessa.</p>'
+      );
+    }
+    if (meta > 0 && faltaParaMeta > 0 && faltaIntel.diasEsperados > 0) {
+      // VISUAL-FIX: única explicação da falta no cartão,
+      // rotulada como meta real (meta + gastos da semana)
+      // para não confundir com a meta sozinha.
+      let linhaFalta = faltaIntel.peloPadrao
+        ? `🎯 Faltam <strong class="visual-valor">${formatarMoeda(faltaParaMeta)}</strong> para a meta real (meta + gastos da semana): cerca de <strong class="visual-valor">${formatarMoeda(faltaIntel.porDia)}</strong> por dia trabalhado nos seus dias normais até domingo`
+        : `🎯 Faltam <strong class="visual-valor">${formatarMoeda(faltaParaMeta)}</strong> para a meta real (meta + gastos da semana): cerca de <strong class="visual-valor">${formatarMoeda(faltaIntel.porDia)}</strong> por dia até domingo (ainda estou aprendendo seu padrão)`;
+      if (faltaIntel.horasPorDia !== null) {
+        linhaFalta +=
+          `, umas ${faltaIntel.horasPorDia.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}h por dia no seu ritmo de <strong class="visual-valor">${formatarMoeda(faltaIntel.ganhoHora)}/h</strong>`;
+      }
+      partesIntel.push(`<p class="visual-falta">${linhaFalta}.</p>`);
+    }
+    intelEl.innerHTML = partesIntel.join("");
+    intelEl.style.display = partesIntel.length ? "block" : "none";
+  }
 
   let diferenca =
     projecaoFinal - metaReal;
@@ -3230,8 +3944,12 @@ if (posicaoUsuario >= 0) {
 }
 
 if (insightEl) {
-  insightEl.innerText =
+  // VISUAL-FIX: faixa vazia fica escondida, sem espaço sobrando.
+  let textoFaixa =
     gerarInsightAssistente(dadosInsight);
+  insightEl.innerText = textoFaixa;
+  insightEl.style.display =
+    textoFaixa ? "" : "none";
 }
 
 let insightInicio =
@@ -3263,7 +3981,10 @@ if (insightInicio) {
     projecaoFinal,
     metaReal,
     necessarioPorDia,
-    diasRestantes
+    diasRestantes,
+    // VISUAL-FIX: a explicação da falta fica só na linha
+    // de inteligência, sem repetir no topo do cartão.
+    meta > 0 && faltaParaMeta > 0 && faltaIntel.diasEsperados > 0
   );
   let insightRanking =
   obterInsightRanking(dadosInsight);
@@ -3303,21 +4024,12 @@ function gerarInsightAssistente(dados) {
     return `🏆 Você lidera com ${formatarMoeda(dados.vantagem)} de vantagem.`;
   }
 
-  // 2 - Meta
-  if (dados.meta > 0 && dados.totalSemana < dados.meta) {
-
-    let faltaMeta = dados.meta - dados.totalSemana;
-
-    return `🎯 Faltam ${formatarMoeda(faltaMeta)} para bater sua meta semanal.`;
-  }
-
-  // 3 - Projeção
-  if (dados.projecao > 0) {
-    return `📈 Mantendo o ritmo, você fechará a semana com ${formatarMoeda(dados.projecao)}.`;
-  }
-
-  // 4 - Motivação
-  return "🚀 Continue registrando suas corridas!";
+  // VISUAL-FIX: a faixa não repete mais a falta da meta
+  // (usava a meta sozinha, valor diferente da meta real
+  // explicada abaixo, e confundia) nem a projeção (já
+  // aparece nos cenários). Sem insight de ranking, a
+  // faixa some em vez de mostrar texto genérico.
+  return "";
 } 
 
 function atualizarLider() {
@@ -3938,9 +4650,16 @@ let diasRestantes = Math.max(
   diasRestantesNaSemana(new Date()) - (trabalhouHojeSemana ? 1 : 0)
 );
 
+// INTEL item 2: projeção simples pelos dias que o motorista
+// costuma trabalhar, não por todos os dias até domingo.
+let restantesIntelMetricas = diasEsperadosRestantesINTEL(
+  padraoTrabalhoINTEL(minhasCorridasINTEL(), new Date()),
+  new Date(),
+  trabalhouHojeSemana
+);
 let projecaoFinal =
   totalSemanaValor +
-  (mediaDiariaSemana * diasRestantes);
+  (mediaDiariaSemana * restantesIntelMetricas.dias);
 
 if (projecaoMedia) {
   projecaoMedia.innerText =
@@ -8491,6 +9210,25 @@ function atualizarAvisosHome() {
       : `⚠️ Seus gastos do mês (${formatarMoeda(gastosMes)}) passaram da meta de ${formatarMoeda(config.metaMensal)}.`;
     linhas.push(
       `<button type="button" class="aviso-home" onclick="abrirGastosHomeG9()">${texto}</button>`
+    );
+  }
+
+  // INTEL item 11: gasto fora do padrão por categoria, aviso
+  // leve (nunca bloqueia lançamento). No máximo 2 categorias.
+  const foraPadrao = gastoForaPadraoINTEL(
+    (gastosFirebase || []).filter(
+      g => g && (!g.uid || g.uid === usuarioAtual.uid)
+    ),
+    hoje
+  );
+  for (const alertaGasto of foraPadrao.alertas.slice(0, 2)) {
+    const nomeCategoria =
+      NOMES_CATEGORIAS_GASTOS_GH[alertaGasto.categoria] ||
+      alertaGasto.categoria;
+    linhas.push(
+      `<button type="button" class="aviso-home" onclick="abrirGastosHomeG9()">` +
+      `🔎 ${escaparHtmlG5(nomeCategoria)} esta semana está ${alertaGasto.percentualAcima}% acima do seu normal ` +
+      `(${formatarMoeda(alertaGasto.atual)} contra média de ${formatarMoeda(alertaGasto.mediaSemanal)}). Vale conferir.</button>`
     );
   }
 

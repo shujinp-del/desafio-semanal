@@ -1,11 +1,12 @@
-// SEG: cache novo entrega o código do ranking público a todos.
-const CACHE = "mms-v10";
+// VISUAL: cache novo entrega inteligência (top 5) + visual
+// aprimorado juntos, para publicar de uma vez.
+const CACHE = "mms-v14";
 
 const ARQUIVOS = [
   "./",
   "./index.html",
-  "./style.css?v=mms-v10",
-  "./script.js?v=mms-v10",
+  "./style.css?v=mms-v14",
+  "./script.js?v=mms-v14",
   "./manifest.json",
   "./icon-192.png",
   "./icon-512.png",

@@ -8256,3 +8256,447 @@ background:linear-gradient(
 .tela-sobrou-card {
   display: block;
 }
+
+/* INTEL: cartão de inteligência e linhas do assistente
+   (top 5 aprovado em 25/12/2026). Mantém o design atual:
+   cartão escuro, texto claro, destaque laranja/verde. */
+.assistente-intel {
+  white-space: pre-line;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255,255,255,.12);
+  font-size: .86rem;
+  line-height: 1.45;
+  opacity: .92;
+}
+
+.intel-card .intel-linha {
+  margin: 8px 0;
+  font-size: .92rem;
+  line-height: 1.5;
+}
+
+.intel-card .intel-origens {
+  white-space: pre-line;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255,255,255,.10);
+}
+
+/* =========================================================
+   VISUAL (25/12/2026): top 5 visual aprovado pelo Andre
+   depois de ver a imagem ilustrativa, mais os rápidos
+   3, 4 e 5 da lista de aparência. Só aparência: nenhuma
+   função e nenhuma conta mudam. Identidade mantida:
+   fundo escuro, cartões escuros, laranja, branco/laranja.
+   Este bloco fica no fim para vencer as regras antigas
+   sem apagar nada do que já funcionava.
+   ========================================================= */
+
+/* VISUAL item 10: valores em dinheiro com números de
+   largura fixa (não "dançam" ao atualizar) e 3 tamanhos
+   oficiais de valor: grande, médio e pequeno. */
+:root {
+  --visual-valor-grande: 2rem;
+  --visual-valor-medio: 1.25rem;
+  --visual-valor-pequeno: 1rem;
+  --visual-cinza-leitura: #c9c9c9;
+  --visual-laranja: #ff7a18;
+  --visual-laranja-claro: #ffb347;
+  --visual-verde: #4ade80;
+}
+.tela-hoje-valor,
+.tela-sobrou-card strong,
+.valor-progresso-meta {
+  font-size: var(--visual-valor-grande);
+  font-variant-numeric: tabular-nums;
+}
+.mini-card strong,
+.metricas strong,
+.resumo-item strong,
+.origem-box strong,
+.home-v3-resumo-card strong {
+  font-variant-numeric: tabular-nums;
+}
+.visual-valor {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.visual-destaque {
+  color: var(--visual-laranja-claro);
+}
+.visual-destaque-verde {
+  color: var(--visual-verde);
+}
+
+/* VISUAL item 7: cartão Inteligência MMS em três partes
+   com título pequeno, respiro e divisória leve. */
+.intel-card .visual-intel-parte {
+  padding: 10px 0;
+  border-top: 1px solid rgba(255,255,255,.10);
+}
+.intel-card .visual-intel-parte:first-of-type {
+  border-top: none;
+  padding-top: 2px;
+}
+.visual-intel-titulo {
+  margin: 0 0 4px;
+  font-size: 12px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--visual-laranja-claro);
+}
+.intel-card .intel-linha {
+  margin: 0;
+  font-size: .95rem;
+  line-height: 1.55;
+}
+.intel-card .intel-origens {
+  white-space: normal;
+  padding-top: 0;
+  border-top: none;
+}
+.visual-origem-linha {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 6px 8px;
+  border-radius: 10px;
+}
+.visual-origem-vencedora {
+  background: rgba(74,222,128,.10);
+  border: 1px solid rgba(74,222,128,.35);
+}
+.visual-origem-nome {
+  font-weight: 800;
+  color: #fff;
+}
+.visual-origem-valores {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--visual-cinza-leitura);
+  font-size: .92rem;
+}
+.visual-origem-valores .visual-valor {
+  color: #fff;
+  font-size: var(--visual-valor-pequeno);
+}
+.visual-intel-nota {
+  margin: 8px 0 0;
+  font-size: .9rem;
+  line-height: 1.5;
+  color: var(--visual-cinza-leitura);
+}
+
+/* VISUAL item 8: assistente com cenários em três
+   mini-cartões e selo de confiança. */
+.assistente-intel {
+  white-space: normal;
+  opacity: 1;
+}
+.visual-cenarios-topo {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.visual-cenarios-titulo {
+  font-weight: 800;
+  color: #fff;
+}
+.visual-selo-confianca {
+  flex: none;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255,179,71,.55);
+  background: rgba(255,122,24,.14);
+  color: var(--visual-laranja-claro);
+  font-size: 12px;
+  font-weight: 700;
+}
+.visual-cenarios {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 8px;
+}
+.visual-cenario {
+  background: rgba(255,255,255,.05);
+  border: 1px solid rgba(255,255,255,.10);
+  border-radius: 14px;
+  padding: 10px 8px;
+  text-align: center;
+  min-width: 0;
+}
+.visual-cenario small {
+  display: block;
+  font-size: 12px;
+  color: var(--visual-cinza-leitura);
+  margin-bottom: 4px;
+}
+.visual-cenario .visual-valor {
+  font-size: var(--visual-valor-pequeno);
+  font-weight: 900;
+  color: #fff;
+}
+.visual-cenario-provavel {
+  border-color: rgba(255,122,24,.65);
+  background: rgba(255,122,24,.12);
+}
+.visual-cenario-provavel .visual-valor {
+  color: var(--visual-laranja-claro);
+  font-size: var(--visual-valor-medio);
+}
+.visual-falta {
+  margin: 10px 0 0;
+  font-size: .95rem;
+  line-height: 1.55;
+}
+
+/* VISUAL item 14: menu inferior mostrando onde você está,
+   rótulo legível, toque de pelo menos 48px e área segura
+   de celulares com barra inferior. Continua flutuante. */
+.menu {
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+}
+.menu button {
+  flex: 1;
+  min-height: 56px;
+  min-width: 48px;
+  padding: 8px 4px;
+  color: #bdbdbd;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+.menu span {
+  font-size: 12px;
+  margin-top: 0;
+  font-weight: 600;
+}
+.menu button.visual-menu-ativo {
+  color: var(--visual-laranja-claro);
+  background: rgba(255,122,24,.16);
+  box-shadow: inset 0 0 0 1px rgba(255,122,24,.45);
+}
+.menu button.visual-menu-ativo span {
+  color: var(--visual-laranja-claro);
+  font-weight: 800;
+}
+
+/* VISUAL item 9: leitura no sol — textos secundários que
+   importam com no mínimo 12px e cinza mais claro. */
+.mini-card small,
+.mini-card span,
+.comparacao-gasto-item small,
+.custo-fixo-item-info small,
+.custo-fixo-item-dados span,
+.custo-fixo-detalhes small,
+.custo-fixo-vencimento small,
+.custo-fixo-media span,
+.custo-fixo-ritmo span,
+.fechamento-item small,
+.historico-resumo span,
+.lucro-metrica span,
+.grid-graficos-v2 .mini-card small,
+.home-v3-meta-info,
+.ranking-categoria-item small {
+  font-size: 12px;
+  color: var(--visual-cinza-leitura);
+}
+.home-v3-meta-info strong {
+  color: #fff;
+}
+
+/* VISUAL rápido 3: sem efeito "levantar" no toque (no
+   celular o botão ficava grudado levantado); fica só o
+   "apertar" que já existia. Sem brilho padrão do toque. */
+button, a, .card {
+  -webkit-tap-highlight-color: transparent;
+}
+@media (hover: none) {
+  button:hover,
+  .card:hover,
+  .menu button:hover,
+  .ranking-card:hover,
+  .atalhos-grid button:hover,
+  .home-v3 .conquista-box:hover,
+  .card-origens-home .origem:hover,
+  .medalha:hover {
+    transform: none;
+    filter: none;
+  }
+}
+
+/* VISUAL rápido 4: campos com 16px para o celular parar
+   de dar zoom sozinho ao tocar; exemplo mais legível. */
+input, select, textarea {
+  font-size: 16px;
+}
+input::placeholder, textarea::placeholder {
+  color: #b8b8b8;
+  opacity: 1;
+}
+
+/* VISUAL rápido 5: barras de progresso da mesma família
+   (mesma altura, fundo e cantos; preenchimento laranja,
+   mantendo a branca no cartão laranja da meta e a de
+   gastos verde/amarelo/vermelho, que avisa o limite). */
+.barra-meta-home,
+.barra-xp,
+.barra-meta-v2,
+.barra-desafio,
+.barra-ranking-categoria,
+.barra-meta-gastos {
+  height: 10px;
+  border-radius: 999px;
+  overflow: hidden;
+}
+.barra-xp,
+.barra-meta-v2,
+.barra-desafio,
+.barra-ranking-categoria,
+.barra-meta-gastos {
+  background: rgba(255,255,255,.14);
+}
+.barra-xp div,
+.barra-meta-v2 div,
+.progresso-desafio,
+.barra-ranking-categoria div {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--visual-laranja), #ffb000);
+}
+.home-v3-barra-meta #barraMetaHome {
+  background: #fff;
+}
+
+/* VISUAL item 8: em celular estreito os três cenários
+   continuam lado a lado sem estourar o cartão. */
+@media (max-width: 380px) {
+  .visual-cenario .visual-valor {
+    font-size: .92rem;
+  }
+  .visual-cenario-provavel .visual-valor {
+    font-size: 1.05rem;
+  }
+  .visual-origem-linha {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+  .visual-origem-valores {
+    text-align: left;
+  }
+}
+
+/* =========================================================
+   VISUAL-FIX (25/12/2026): mini-cartões de cenários sem
+   estouro. Na foto de teste do Andre, "R$ 1.231,43" do
+   cenário Provável invadia o Otimista e "Conservadora"
+   quebrava em duas linhas. Agora o valor encolhe com a
+   largura da tela (clamp), o título nunca quebra a
+   palavra e nada transborda do mini-cartão, nem com
+   valor de 5 dígitos (ex.: R$ 12.345,67). Em celular
+   muito estreito os cenários empilham em linhas.
+   ========================================================= */
+.visual-cenarios {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.visual-cenario {
+  overflow: hidden;
+  padding: 10px 4px;
+}
+.visual-cenario small {
+  white-space: nowrap;
+  font-size: clamp(10px, 2.9vw, 12px);
+  letter-spacing: -0.02em;
+}
+.visual-cenario .visual-valor {
+  display: block;
+  white-space: nowrap;
+  font-size: clamp(0.68rem, 3.4vw, 1rem);
+  letter-spacing: -0.03em;
+}
+.visual-cenario-provavel .visual-valor {
+  font-size: clamp(0.72rem, 3.6vw, 1.08rem);
+}
+@media (max-width: 340px) {
+  .visual-cenarios {
+    grid-template-columns: 1fr;
+  }
+  .visual-cenario {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 12px;
+    text-align: left;
+  }
+  .visual-cenario small {
+    margin-bottom: 0;
+    font-size: 12px;
+  }
+  .visual-cenario .visual-valor {
+    font-size: 1rem;
+  }
+  .visual-cenario-provavel .visual-valor {
+    font-size: 1.08rem;
+  }
+}
+
+/* =========================================================
+   VISUAL-FIX2 (25/12/2026): fonte dos cenários mais leve.
+   O Andre achou a fonte muito grossa nos mini-cartões
+   (títulos e valores em negrito pesado) e o valor da
+   Provável ainda cortava no fim. Agora título em peso
+   médio, valor sem negrito pesado e um pouco menor,
+   com menos respiro lateral: o destaque da Provável
+   fica pela cor e borda laranja, não pela grossura.
+   Mesmo alívio no cartão Inteligência, para consistência.
+   ========================================================= */
+.visual-cenario {
+  padding: 10px 2px;
+}
+.visual-cenario small {
+  font-weight: 500;
+  font-size: clamp(10px, 2.8vw, 12px);
+}
+.visual-cenario .visual-valor {
+  font-weight: 600;
+  font-size: clamp(0.64rem, 3.1vw, 0.94rem);
+  letter-spacing: -0.02em;
+}
+.visual-cenario-provavel .visual-valor {
+  font-weight: 600;
+  font-size: clamp(0.68rem, 3.3vw, 1rem);
+}
+.visual-cenarios-titulo {
+  font-weight: 600;
+}
+.visual-selo-confianca {
+  font-weight: 500;
+}
+.intel-card .visual-valor,
+.intel-card .visual-destaque,
+.intel-card .visual-destaque-verde {
+  font-weight: 600;
+}
+.visual-intel-titulo {
+  font-weight: 600;
+}
+.visual-origem-nome {
+  font-weight: 600;
+}
+@media (max-width: 340px) {
+  .visual-cenario {
+    padding: 8px 12px;
+  }
+  .visual-cenario .visual-valor {
+    font-size: 0.94rem;
+  }
+  .visual-cenario-provavel .visual-valor {
+    font-size: 1rem;
+  }
+}
