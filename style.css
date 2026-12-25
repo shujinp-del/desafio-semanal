@@ -55,7 +55,7 @@ h3 {
 }
 
 .subtitulo {
-  color: #b8b8b8;
+  color: #c9c9c9;
   margin-bottom: 22px;
 }
 
@@ -100,7 +100,7 @@ li,
 .destaque-home {
   background:
     radial-gradient(circle at top right, rgba(255,255,255,0.18), transparent 28%),
-    linear-gradient(135deg, #ff6a00, #ffb347);
+    linear-gradient(135deg, #ff7a18, #ffb347);
   border: none;
   color: white;
   padding: 26px;
@@ -129,7 +129,7 @@ li,
 
 .mini-card small,
 .metricas small {
-  color: #b8b8b8;
+  color: #c9c9c9;
   font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.5px;
@@ -140,7 +140,7 @@ li,
   display: block;
   margin-top: 8px;
   font-size: 28px;
-  color: #ffc36b;
+  color: #ffb347;
 }
 
 .lider-card {
@@ -194,7 +194,7 @@ li,
     padding:18px;
     border-radius:16px;
     margin-bottom:14px;
-    background:#1b1b1b;
+    background:#161616;
     transition:.25s;
 }
 
@@ -224,7 +224,7 @@ li,
 }
 
 #totalUber {
-  color: #22c55e;
+  color: #4ade80;
 }
 
 #total99 {
@@ -249,7 +249,7 @@ select {
 }
 
 input::placeholder {
-  color: #888;
+  color: #a8a8a8;
 }
 
 input:focus,
@@ -339,7 +339,7 @@ canvas {
   box-shadow: none;
   margin: 0;
   padding: 8px;
-  color: #aaa;
+  color: #c9c9c9;
   font-size: 19px;
   border-radius: 18px;
 }
@@ -413,7 +413,7 @@ canvas {
   overflow: hidden;
   padding: 24px;
   border-radius: 26px;
-  background: linear-gradient(135deg, #ff7a18, #ffb000);
+  background: linear-gradient(135deg, #ff7a18, #ffb347);
   color: white;
   box-shadow: 0 18px 40px rgba(255, 122, 24, 0.35);
 }
@@ -593,7 +593,7 @@ canvas {
   background: linear-gradient(
     90deg,
     #ff7a18,
-    #ffb000
+    #ffb347
   );
   border-radius: 999px;
   transition: 0.4s;
@@ -743,7 +743,7 @@ canvas {
 
 .resumo-item strong {
   font-size: 1.4rem;
-  color: #ffb000;
+  color: #ffb347;
 }
 
 .divisor-resumo {
@@ -935,7 +935,7 @@ canvas {
     radial-gradient(circle at top left,
     rgba(255,145,0,.12),
     transparent 35%),
-    linear-gradient(145deg,#171717,#0b0b0b);
+    linear-gradient(145deg,#161616,#0d0d0d);
 
   border-radius: 22px;
   padding: 18px;
@@ -968,14 +968,14 @@ canvas {
   background:linear-gradient(
     90deg,
     #ff8c00,
-    #ffb300
+    #ffb347
   );
 }
 
 .barra-meta-v2 div {
   height: 100%;
   width: 0%;
-  background: linear-gradient(90deg, #ff7a18, #ffb000);
+  background: linear-gradient(90deg, #ff7a18, #ffb347);
   border-radius: 999px;
   transition: width 0.4s ease;
 }
@@ -990,7 +990,7 @@ canvas {
 }
 
 .linha-meta-v2 strong{
-  color:#ffb300;
+  color:#ffb347;
 }
 
 .falta-meta-v2{
@@ -1034,7 +1034,7 @@ canvas {
 .badge-texto{
     font-size:1.2rem;
     font-weight:700;
-    color:#ffb84d;
+    color:#ffb347;
 }
 
 .badge-proximo{
@@ -1085,7 +1085,7 @@ canvas {
 }
 
 #metasTela .card p strong {
-  color: #ffb84d;
+  color: #ffb347;
 }
 #metasTela .card {
   background:
@@ -1128,7 +1128,7 @@ canvas {
 }
 
 .historico-resumo strong{
-  color:#ffb84d;
+  color:#ffb347;
   font-size:18px;
   font-weight:700;
 }
@@ -1146,7 +1146,7 @@ canvas {
 
 .historico-resumo strong{
   display:block;
-  color:#ffb84d;
+  color:#ffb347;
   font-size:18px;
 }
 .historico-geral {
@@ -1185,7 +1185,7 @@ canvas {
 
 .historico-resumo strong {
   display: block;
-  color: #ffb84d;
+  color: #ffb347;
   font-size: 1.1rem;
   font-weight: 700;
 }
@@ -1235,7 +1235,7 @@ canvas {
 }
 
 .mes-info{
-  color:#d1d5db;
+  color:#c9c9c9;
   margin-top:6px;
   font-size:14px;
 }
@@ -1269,7 +1269,7 @@ canvas {
 }
 
 .resumo-grafico-v2 strong {
-  color: #ffb84d;
+  color: #ffb347;
   font-size: 17px;
 }
 .resumo-grafico-v2 h2 {
@@ -1313,7 +1313,7 @@ canvas {
 
 .grid-graficos-v2 .mini-card strong {
   display: block;
-  color: #ffb84d;
+  color: #ffb347;
   font-size: 18px;
   font-weight: 800;
 }
@@ -1329,7 +1329,7 @@ canvas {
 
 .insight-linha {
   font-size: 0.95rem;
-  color: #ddd;
+  color: #c9c9c9;
 }
 
 .insight-linha strong {
@@ -1367,7 +1367,7 @@ canvas {
   box-shadow: none;
   margin: 0;
   padding: 8px;
-  color: #aaa;
+  color: #c9c9c9;
   font-size: 19px;
   border-radius: 18px;
   border: 0;
@@ -1487,14 +1487,14 @@ canvas {
   margin: 24px 0 10px;
   font-style: italic;
   opacity: .75;
-  color: #ffb000;
+  color: #ffb347;
 }
 .slogan-mms {
   text-align: center;
   margin: 24px 0 8px;
   padding: 0 12px;
 
-  color: #ffb000;
+  color: #ffb347;
   font-size: 13px;
   font-weight: 700;
   font-style: italic;
@@ -1527,7 +1527,7 @@ canvas {
 }
 
 #conquistasTela .card h2 {
-  color: #ffb000;
+  color: #ffb347;
   margin-bottom: 14px;
 }
 
@@ -1538,7 +1538,7 @@ canvas {
 
 #conquistasTela .card p:last-child {
   border-bottom: none;
-  color: #ffd166;
+  color: #ffb347;
   font-weight: 700;
   text-shadow: 0 0 8px rgba(255, 204, 0, 0.35);
 }
@@ -1556,7 +1556,7 @@ canvas {
   background:linear-gradient(
     90deg,
     #ff7a18,
-    #ffb000
+    #ffb347
   );
   border-radius:20px;
 }
@@ -1574,7 +1574,7 @@ canvas {
 .recompensa-card strong{
   display:block;
   margin-top:12px;
-  color:#ffd166;
+  color:#ffb347;
   font-size:18px;
 }
 .periodo-gastos button {
@@ -1590,7 +1590,7 @@ canvas {
 
 .periodo-gastos button.ativo-periodo {
   opacity: 1;
-  border: 1px solid #ffd166;
+  border: 1px solid #ffb347;
   box-shadow: 0 0 14px rgba(255,177,0,0.35);
 }
 
@@ -1641,11 +1641,11 @@ canvas {
 }
 
 .bem-vindo strong {
-  color: #ffb300;
+  color: #ffb347;
 }
 
 .botao-sair {
-  background: linear-gradient(135deg, #ffb300, #ff6a00);
+  background: linear-gradient(135deg, #ffb347, #ff7a18);
   color: white;
   border: none;
   border-radius: 18px;
@@ -1659,7 +1659,7 @@ canvas {
   overflow: hidden;
   border-radius: 22px;
   padding: 22px;
-  background: linear-gradient(135deg, #ff9d00, #ff6a00);
+  background: linear-gradient(135deg, #ffb347, #ff7a18);
   color: white;
 }
 
@@ -1705,14 +1705,14 @@ canvas {
 }
 
 .mini-card {
-  background: linear-gradient(145deg, #171717, #0e0e0e);
+  background: linear-gradient(145deg, #161616, #0e0e0e);
   border: 1px solid rgba(255,255,255,0.12);
   border-radius: 18px;
   padding: 14px;
 }
 
 .mini-card small {
-  color: #aaa;
+  color: #c9c9c9;
   font-size: 0.7rem;
 }
 
@@ -1783,7 +1783,7 @@ canvas {
 .assistente-conteudo p {
   margin: 6px 0;
 
-  color: #ddd;
+  color: #c9c9c9;
 
   font-size: 0.95rem;
   line-height: 1.5;
@@ -1806,7 +1806,7 @@ canvas {
 .ranking-card-home,
 .conquistas-home,
 .origem-card-v2 {
-  background: linear-gradient(145deg, #171717, #0c0c0c);
+  background: linear-gradient(145deg, #161616, #0d0d0d);
   border: 1px solid rgba(255,255,255,0.12);
   border-radius: 20px;
   padding: 16px;
@@ -1867,11 +1867,11 @@ canvas {
 }
 
 .conquista-box small {
-  color: #aaa;
+  color: #c9c9c9;
 }
 
 .texto-xp {
-  color: #ddd;
+  color: #c9c9c9;
   margin: 12px 0 0;
   font-size: 0.9rem;
 }
@@ -1907,7 +1907,7 @@ canvas {
 }
 
 .slogan-mms {
-  color: #ffb300;
+  color: #ffb347;
   text-align: center;
   font-weight: 700;
   margin: 22px 0;
@@ -1984,7 +1984,7 @@ canvas {
   border: 1px solid rgba(255, 170, 0, 0.35);
   background:
     radial-gradient(circle at top left, rgba(255, 145, 0, 0.15), transparent 35%),
-    linear-gradient(145deg, #171717, #0b0b0b);
+    linear-gradient(145deg, #161616, #0d0d0d);
 }
 
 .meta-inteligente-titulo {
@@ -2052,7 +2052,7 @@ canvas {
 }
 
 .meta-conservadora-card span {
-  color: #22c55e;
+  color: #4ade80;
 }
 
 .meta-recomendada-card {
@@ -2060,7 +2060,7 @@ canvas {
 }
 
 .meta-recomendada-card span {
-  color: #ffb300;
+  color: #ffb347;
 }
 
 .meta-desafio-card {
@@ -2181,7 +2181,7 @@ canvas {
 
 .barra-ranking-categoria div {
   height: 100%;
-  background: linear-gradient(90deg, #ff7a18, #ffd166);
+  background: linear-gradient(90deg, #ff7a18, #ffb347);
   border-radius: 999px;
 }
 
@@ -2195,7 +2195,7 @@ canvas {
 .atalhos-rapidos p {
   margin: 0 0 8px;
   font-size: 0.85rem;
-  color: #ddd;
+  color: #c9c9c9;
   font-weight: 700;
 }
 
@@ -2209,7 +2209,7 @@ canvas {
   padding: 10px 6px;
   border-radius: 12px;
   border: 1px solid rgba(255, 165, 0, 0.35);
-  background: linear-gradient(135deg, #1d1d1d, #2b2b2b);
+  background: linear-gradient(135deg, #1d1d1d, #222);
   color: #fff;
   font-weight: 800;
 }
@@ -2279,7 +2279,7 @@ canvas {
 .lucro-premium-card {
   background:
     radial-gradient(circle at top right, rgba(34, 197, 94, 0.26), transparent 35%),
-    linear-gradient(135deg, #07130d, #111111 70%);
+    linear-gradient(135deg, #07130d, #161616 70%);
   border: 1px solid rgba(34, 197, 94, 0.55);
   box-shadow:
     0 0 28px rgba(34, 197, 94, 0.18),
@@ -2302,13 +2302,13 @@ canvas {
 .lucro-premium-card h1 {
   margin: 8px 0 6px;
   font-size: 32px;
-  color: #22c55e;
+  color: #4ade80;
   line-height: 1;
 }
 
 .lucro-premium-card p {
   margin: 0;
-  color: #d1d5db;
+  color: #c9c9c9;
   font-size: 12px;
 }
 
@@ -2316,12 +2316,12 @@ canvas {
   width: 82px;
   height: 82px;
   border-radius: 50%;
-  border: 7px solid #22c55e;
+  border: 7px solid #4ade80;
   display: flex;
   flex-direction: column;
   justify-content: center;
   align-items: center;
-  color: #ffffff;
+  color: #fff;
   background:
     radial-gradient(circle, rgba(34,197,94,0.20), rgba(0,0,0,0.75));
   box-shadow:
@@ -2333,12 +2333,12 @@ canvas {
 .lucro-selo span {
   font-size: 20px;
   font-weight: 900;
-  color: #22c55e;
+  color: #4ade80;
 }
 
 .lucro-selo small {
   font-size: 10px;
-  color: #d1d5db;
+  color: #c9c9c9;
 }
 
 .lucro-metricas {
@@ -2358,12 +2358,12 @@ canvas {
 .lucro-metrica span {
   display: block;
   font-size: 11px;
-  color: #d1d5db;
+  color: #c9c9c9;
   margin-bottom: 6px;
 }
 
 .lucro-metrica strong {
-  color: #ffffff;
+  color: #fff;
   font-size: 15px;
 }
 
@@ -2373,7 +2373,7 @@ canvas {
 .economia-premium-card {
   background:
     radial-gradient(circle at top left, rgba(168, 85, 247, 0.20), transparent 35%),
-    linear-gradient(135deg, #120b1d, #111111 75%);
+    linear-gradient(135deg, #120b1d, #161616 75%);
   border: 1px solid rgba(168, 85, 247, 0.45);
   box-shadow:
     0 0 24px rgba(168, 85, 247, 0.15),
@@ -2409,14 +2409,14 @@ canvas {
 
 .economia-item strong {
   display: block;
-  color: #ffffff;
+  color: #fff;
   font-size: 14px;
   margin-bottom: 4px;
 }
 
 .economia-item p {
   margin: 0;
-  color: #d1d5db;
+  color: #c9c9c9;
   font-size: 12px;
   line-height: 1.35;
 }
@@ -2430,7 +2430,7 @@ canvas {
 .fechamento-premium-card {
   background:
     radial-gradient(circle at top right, rgba(249, 115, 22, 0.22), transparent 35%),
-    linear-gradient(135deg, #1a120b, #111111 75%);
+    linear-gradient(135deg, #1a120b, #161616 75%);
   border: 1px solid rgba(249, 115, 22, 0.35);
   box-shadow:
     0 0 24px rgba(249, 115, 22, 0.12),
@@ -2453,17 +2453,17 @@ canvas {
 .fechamento-item small {
   display: block;
   font-size: 11px;
-  color: #d1d5db;
+  color: #c9c9c9;
   margin-bottom: 7px;
 }
 
 .fechamento-item strong {
   font-size: 15px;
-  color: #ffffff;
+  color: #fff;
 }
 
 .fechamento-item.positivo strong {
-  color: #22c55e;
+  color: #4ade80;
 }
 
 .fechamento-item.negativo strong {
@@ -2476,7 +2476,7 @@ canvas {
 .comparacao-gastos-premium {
   background:
     radial-gradient(circle at top left, rgba(59, 130, 246, 0.20), transparent 35%),
-    linear-gradient(135deg, #0b1320, #111111 75%);
+    linear-gradient(135deg, #0b1320, #161616 75%);
   border: 1px solid rgba(59, 130, 246, 0.35);
   box-shadow:
     0 0 24px rgba(59, 130, 246, 0.12),
@@ -2500,12 +2500,12 @@ canvas {
 .comparacao-gasto-item small {
   display: block;
   font-size: 11px;
-  color: #d1d5db;
+  color: #c9c9c9;
   margin-bottom: 7px;
 }
 
 .comparacao-gasto-item strong {
-  color: #ffffff;
+  color: #fff;
   font-size: 15px;
 }
 
@@ -2518,12 +2518,12 @@ canvas {
 }
 
 .comparacao-destaque span {
-  color: #d1d5db;
+  color: #c9c9c9;
   font-size: 13px;
 }
 
 .comparacao-destaque strong {
-  color: #ffffff;
+  color: #fff;
   font-size: 14px;
   text-align: right;
 }
@@ -2572,7 +2572,7 @@ canvas {
 .meta-gastos-premium {
   background:
     radial-gradient(circle at top left, rgba(59, 130, 246, 0.18), transparent 35%),
-    linear-gradient(135deg, #0b1320, #111111 75%);
+    linear-gradient(135deg, #0b1320, #161616 75%);
   border: 1px solid rgba(59, 130, 246, 0.35);
   box-shadow: 0 18px 35px rgba(0, 0, 0, 0.45);
 }
@@ -2604,14 +2604,14 @@ canvas {
 }
 
 .meta-gastos-selo {
-  border: 5px solid #22c55e;
+  border: 5px solid #4ade80;
   border-radius: 50%;
   width: 76px;
   height: 76px;
   display: grid;
   place-items: center;
   justify-self: end;
-  color: #22c55e;
+  color: #4ade80;
   font-weight: 900;
 }
 
@@ -2626,7 +2626,7 @@ canvas {
 #barraMetaGastos {
   height: 100%;
   width: 0%;
-  background: linear-gradient(90deg, #22c55e, #facc15, #ef4444);
+  background: linear-gradient(90deg, #4ade80, #facc15, #ef4444);
 }
 .card-principal-v2.meta-concluida {
   box-shadow:
@@ -2675,7 +2675,7 @@ canvas {
 }
 
 #historicoTela .card-origens-home .origem {
-  background: linear-gradient(180deg, #1b1b1b, #101010);
+  background: linear-gradient(180deg, #161616, #0d0d0d);
   border-radius: 16px;
   padding: 16px;
   margin-bottom: 12px;
@@ -2752,7 +2752,7 @@ transition:.3s;
 
 .mini-card small{
     font-size: 11px;
-    color:#bdbdbd;
+    color:#c9c9c9;
     font-weight:600;
 }
 
@@ -2800,7 +2800,7 @@ color:#b05cff;
 
 .dourado{
 
-border-color:#ffb300;
+border-color:#ffb347;
 
 }
 
@@ -3156,7 +3156,7 @@ background:linear-gradient(
 
 #gastos{
 
---cor-modulo:#22c55e;
+--cor-modulo:#4ade80;
 
 --cor-modulo-suave:rgba(34,197,94,.15);
 
@@ -3176,7 +3176,7 @@ box-shadow:0 0 22px var(--cor-modulo-suave);
 
 background:linear-gradient(
 135deg,
-#16a34a,
+#4ade80,
 #4ade80
 );
 
@@ -3364,7 +3364,7 @@ background:linear-gradient(
 
 .titulo-mes{
 
-    color:#ffb000;
+    color:#ffb347;
 
     font-size:17px;
 
@@ -3394,7 +3394,7 @@ background:linear-gradient(
 
     padding:12px;
 
-    border-left:4px solid #ffb000;
+    border-left:4px solid #ffb347;
 
 }
 
@@ -3414,7 +3414,7 @@ background:linear-gradient(
 
     margin-top:4px;
 
-    color:#aaa;
+    color:#c9c9c9;
 
 }
 
@@ -3426,7 +3426,7 @@ background:linear-gradient(
 
     font-weight:bold;
 
-    color:#ffb000;
+    color:#ffb347;
 
 }
 .gasto-historico-item {
@@ -3647,7 +3647,7 @@ background:linear-gradient(
 
 .subtitulo{
     margin-top:6px;
-    color:#bdbdbd;
+    color:#c9c9c9;
     font-size:.95rem;
 }
 
@@ -3660,7 +3660,7 @@ background:linear-gradient(
     justify-content:center;
     font-size:28px;
 
-    background:linear-gradient(135deg,#ff9800,#ffb300);
+    background:linear-gradient(135deg,#ffb347,#ffb347);
     box-shadow:0 8px 25px rgba(255,152,0,.35);
 }
 
@@ -3669,7 +3669,7 @@ background:linear-gradient(
     padding:24px;
     border-radius:20px;
 
-    background:linear-gradient(135deg,#1b1b1b,#292929);
+    background:linear-gradient(135deg,#161616,#292929);
 
     border:1px solid rgba(255,255,255,.08);
 
@@ -3692,7 +3692,7 @@ background:linear-gradient(
 }
 
 .resumo-minhas-corridas p{
-    color:#bdbdbd;
+    color:#c9c9c9;
     margin:0;
 }
 
@@ -3870,7 +3870,7 @@ background:linear-gradient(
   font-size:17px;
   font-weight:700;
 
-  color:#ffffff;
+  color:#fff;
 
   margin-bottom:4px;
 }
@@ -3880,7 +3880,7 @@ background:linear-gradient(
 
   font-size:13px;
 
-  color:#bdbdbd;
+  color:#c9c9c9;
 }
 
 .total-corridas-dia{
@@ -3915,8 +3915,8 @@ background:linear-gradient(
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 999px;
 
-  background: #2b2b2b;
-  color: #d8d8d8;
+  background: #222;
+  color: #c9c9c9;
 
   font-size: 11px;
   font-weight: 700;
@@ -3925,7 +3925,7 @@ background:linear-gradient(
 }
 
 .filtros-corridas .filtro-corrida.ativo {
-  background: linear-gradient(135deg, #ff9800, #ffb347);
+  background: linear-gradient(135deg, #ffb347, #ffb347);
   color: #17100a;
   border-color: transparent;
 
@@ -3977,7 +3977,7 @@ background:linear-gradient(
 
 .home-v3-marca small {
   margin-top: 3px;
-  color: #ff9800;
+  color: #ffb347;
   font-weight: 800;
   font-size: .72rem;
 }
@@ -4049,7 +4049,7 @@ background:linear-gradient(
     ),
     linear-gradient(
       135deg,
-      #ff9d00,
+      #ffb347,
       #ff6700 58%,
       #ff5200
     );
@@ -4181,7 +4181,7 @@ background:linear-gradient(
     linear-gradient(
       145deg,
       #191919,
-      #0c0c0c
+      #0d0d0d
     );
 
   border:
@@ -4267,7 +4267,7 @@ background:linear-gradient(
     linear-gradient(
       145deg,
       #181818,
-      #0b0b0b
+      #0d0d0d
     );
 
   border:
@@ -4300,7 +4300,7 @@ background:linear-gradient(
 }
 
 .home-v3 .assistente-conteudo small {
-  color: #ff9d00;
+  color: #ffb347;
 }
 
 .home-v3 .assistente-conteudo h3 {
@@ -4344,7 +4344,7 @@ background:linear-gradient(
     linear-gradient(
       145deg,
       #181818,
-      #0c0c0c
+      #0d0d0d
     );
 
   border:
@@ -4363,7 +4363,7 @@ background:linear-gradient(
 }
 
 .home-v3-card-titulo.amarelo {
-  color: #ffb000;
+  color: #ffb347;
 }
 
 .home-v3 .xp-topo {
@@ -4394,7 +4394,7 @@ background:linear-gradient(
     linear-gradient(
       90deg,
       #ff6b00,
-      #ffb000
+      #ffb347
     );
 }
 
@@ -4428,7 +4428,7 @@ background:linear-gradient(
 }
 
 .home-v3 .titulo-card-linha span {
-  color: #ff9800;
+  color: #ffb347;
 
   font-size: .72rem;
 }
@@ -4494,7 +4494,7 @@ background:linear-gradient(
   border-radius: 16px;
 
   background:
-    #101010;
+    #0d0d0d;
 }
 
 .home-v3 .origem-box span {
@@ -4519,7 +4519,7 @@ background:linear-gradient(
 .home-v3 .slogan-mms {
   margin: 24px 0 10px;
 
-  color: #ff9d00;
+  color: #ffb347;
 
   font-size: .72rem;
 
@@ -4614,7 +4614,7 @@ background:linear-gradient(
     ),
     linear-gradient(
       145deg,
-      #171717,
+      #161616,
       #090909
     );
 
@@ -4632,7 +4632,7 @@ background:linear-gradient(
     radial-gradient(
       circle at 35% 30%,
       #353535,
-      #101010
+      #0d0d0d
     );
 
   border:
@@ -4749,8 +4749,8 @@ background:linear-gradient(
   background:
     linear-gradient(
       145deg,
-      #171717,
-      #0b0b0b
+      #161616,
+      #0d0d0d
     ) !important;
 
   border:
@@ -4796,7 +4796,7 @@ background:linear-gradient(
 }
 
 .home-v3 .conquista-box small {
-  color: #8f8f8f !important;
+  color: #a8a8a8 !important;
 }
 
 
@@ -4808,8 +4808,8 @@ background:linear-gradient(
   background:
     linear-gradient(
       145deg,
-      #171717,
-      #0b0b0b
+      #161616,
+      #0d0d0d
     ) !important;
 
   border:
@@ -4820,8 +4820,8 @@ background:linear-gradient(
   background:
     linear-gradient(
       145deg,
-      #141414,
-      #0c0c0c
+      #161616,
+      #0d0d0d
     ) !important;
 
   border:
@@ -4854,7 +4854,7 @@ background:linear-gradient(
 }
 
 .home-v3 .origem-box small {
-  color: #858585;
+  color: #a8a8a8;
 }
 
 
@@ -5517,7 +5517,7 @@ background:linear-gradient(
 
   font-size: .72rem !important;
 
-  color: #b8b8b8;
+  color: #c9c9c9;
 
   white-space: nowrap;
 }
@@ -5838,7 +5838,7 @@ background:linear-gradient(
 }
 
 .home-v3 .conquista-box small {
-  color: #aaa !important;
+  color: #c9c9c9 !important;
 }
 /* =====================================================
    MEU DESEMPENHO - CORREÇÃO FINAL
@@ -5968,7 +5968,7 @@ background:linear-gradient(
 
   margin: 2px 0 !important;
 
-  color: #bdbdbd !important;
+  color: #c9c9c9 !important;
 
   font-size: .60rem !important;
 
@@ -6189,7 +6189,7 @@ background:linear-gradient(
 
 
 .home-v3 .ranking-home-rodape span {
-  color: #bdbdbd;
+  color: #c9c9c9;
 
   font-size: .61rem;
 
@@ -6376,7 +6376,7 @@ background:linear-gradient(
 
 .home-v3 .ranking-home-participantes{
   font-size:.68rem;
-  color:#b8b8b8;
+  color:#c9c9c9;
 }
 
 .home-v3 .ranking-home-rodape{
@@ -6489,7 +6489,7 @@ background:linear-gradient(
 
   margin-top: 3px;
 
-  color: #aaa;
+  color: #c9c9c9;
 
   font-size: .61rem;
 
@@ -6518,7 +6518,7 @@ background:linear-gradient(
 
   margin-top: 4px;
 
-  color: #aaa;
+  color: #c9c9c9;
 
   font-size: .61rem;
 }
@@ -6696,7 +6696,7 @@ background:linear-gradient(
 
   margin: 4px 0 0 !important;
 
-  color: #aaa !important;
+  color: #c9c9c9 !important;
 
   font-size: .60rem !important;
 
@@ -6749,7 +6749,7 @@ background:linear-gradient(
 
   margin: 5px 0 0 !important;
 
-  color: #aaa !important;
+  color: #c9c9c9 !important;
 
   font-size: .61rem !important;
 
@@ -6766,7 +6766,7 @@ background:linear-gradient(
     linear-gradient(
       145deg,
       #191919,
-      #101010
+      #0d0d0d
     );
 
   border:
@@ -6833,7 +6833,7 @@ background:linear-gradient(
 
   margin-top: 3px;
 
-  color: #ff9d2e;
+  color: #ffb347;
 
   font-size: .95rem;
 }
@@ -6887,7 +6887,7 @@ background:linear-gradient(
 .gasto-dia-item small {
   margin-top: 2px;
 
-  color: #888;
+  color: #a8a8a8;
 
   font-size: .62rem;
 }
@@ -7079,7 +7079,7 @@ background:linear-gradient(
 
 
 .sequencia-campeao-rodape small {
-  color: #888;
+  color: #a8a8a8;
 
   font-size: .62rem;
 }
@@ -7148,7 +7148,7 @@ background:linear-gradient(
 
 
 .semana-grafico-info small {
-  color: #ff9d2e;
+  color: #ffb347;
 
   font-size: .65rem;
 
@@ -7173,7 +7173,7 @@ background:linear-gradient(
 
 
 .resultado-semana-topo small {
-  color: #ff9d2e;
+  color: #ffb347;
 
   font-size: .63rem;
 
@@ -7252,7 +7252,7 @@ background:linear-gradient(
 .resultado-motorista small {
   margin-top: 2px;
 
-  color: #888;
+  color: #a8a8a8;
 
   font-size: .61rem;
 }
@@ -7359,7 +7359,7 @@ background:linear-gradient(
   margin: 0;
   font-size: 19px;
   line-height: 1.2;
-  color: #ffffff;
+  color: #fff;
 }
 
 .custos-fixos-selo {
@@ -7434,7 +7434,7 @@ background:linear-gradient(
     #ffad42
   );
 
-  color: #ffffff;
+  color: #fff;
   font-size: 13px;
   font-weight: 800;
 
@@ -7513,7 +7513,7 @@ background:linear-gradient(
   border-radius: 10px;
 
   background: rgba(0, 0, 0, 0.24);
-  color: #ffffff;
+  color: #fff;
 
   outline: none;
 }
@@ -7554,7 +7554,7 @@ background:linear-gradient(
     #ffad42
   );
 
-  color: #ffffff;
+  color: #fff;
   font-weight: 800;
 
   cursor: pointer;
@@ -7593,7 +7593,7 @@ background:linear-gradient(
 
 .custo-fixo-item-info small {
   font-size: 11px;
-  color: #aaa;
+  color: #c9c9c9;
 }
 
 .custo-fixo-item-acoes {
@@ -7645,7 +7645,7 @@ background:linear-gradient(
 }
 
 .custo-fixo-item-dados strong {
-  color: #ff9b2f;
+  color: #ffb347;
   font-size: 14px;
 }
 
@@ -7694,7 +7694,7 @@ background:linear-gradient(
   border-radius: 8px;
 
   background: rgba(255, 255, 255, 0.05);
-  color: #bdbdbd;
+  color: #c9c9c9;
 
   font-size: 11px;
   font-weight: 600;
@@ -7734,7 +7734,7 @@ background:linear-gradient(
   border-radius: 10px;
 
   background: transparent;
-  color: #aaa;
+  color: #c9c9c9;
 
   font-size: 13px;
   font-weight: 700;
@@ -7789,7 +7789,7 @@ background:linear-gradient(
 }
 
 .custo-fixo-detalhes small:not(.custo-fixo-frequencia) {
-  color: #888;
+  color: #a8a8a8;
   font-size: 10px;
 }
 /* =========================================
@@ -7811,7 +7811,7 @@ background:linear-gradient(
 }
 
 .custo-fixo-ritmo span {
-  color: #aaa;
+  color: #c9c9c9;
   font-size: 10px;
   font-weight: 600;
 }
@@ -7858,7 +7858,7 @@ background:linear-gradient(
 }
 
 .custo-fixo-media span {
-  color: #aaa;
+  color: #c9c9c9;
   font-size: 10px;
 }
 
@@ -7939,7 +7939,7 @@ background:linear-gradient(
 }
 
 .ritmo-disponivel b {
-  color: #ff9d2e;
+  color: #ffb347;
 }
 
 .custo-fixo-media {
@@ -7981,7 +7981,7 @@ background:linear-gradient(
 .home-v3-resumo-card.ganho-hora-card strong.ganho-hora-convite {
   font-size: .92rem;
   font-weight: 700;
-  color: #d8d8d8;
+  color: #c9c9c9;
 }
 
 /* G6: linhas "sobrou do trabalho / depois dos pessoais" no card de lucro */
@@ -8099,7 +8099,7 @@ background:linear-gradient(
 }
 
 .historico-total-gh strong {
-  color: #ff9d2e;
+  color: #ffb347;
   font-size: 1rem;
   white-space: nowrap;
 }
@@ -8126,7 +8126,7 @@ background:linear-gradient(
   display: block;
   margin-top: 2px;
   text-align: right;
-  color: #888;
+  color: #a8a8a8;
   font-size: .62rem;
   white-space: nowrap;
 }
@@ -8186,7 +8186,7 @@ background:linear-gradient(
       rgba(16,185,129,.14),
       transparent 38%
     ),
-    linear-gradient(145deg, #191919, #0c0c0c);
+    linear-gradient(145deg, #191919, #0d0d0d);
   border: 1px solid rgba(43,227,157,.45);
   box-shadow: 0 12px 25px rgba(0,0,0,.20);
 }
@@ -8211,7 +8211,7 @@ background:linear-gradient(
 
 .tela-sobrou-card p {
   margin: 6px 0 0;
-  color: #b8b8b8;
+  color: #c9c9c9;
   font-size: .82rem;
 }
 
@@ -8224,7 +8224,7 @@ background:linear-gradient(
       rgba(255,82,82,.14),
       transparent 38%
     ),
-    linear-gradient(145deg, #191919, #0c0c0c);
+    linear-gradient(145deg, #191919, #0d0d0d);
 }
 
 .tela-sobrou-card.tela-sobrou-negativo strong {
@@ -8238,7 +8238,7 @@ background:linear-gradient(
   padding: 17px 18px;
   border: none;
   border-radius: 20px;
-  background: linear-gradient(135deg, #ff9d00, #ff6700 58%, #ff5200);
+  background: linear-gradient(135deg, #ffb347, #ff6700 58%, #ff5200);
   box-shadow: 0 14px 30px rgba(255,106,0,.25);
   color: #fff;
   font-size: 1.05rem;
@@ -8464,7 +8464,7 @@ background:linear-gradient(
   min-height: 56px;
   min-width: 48px;
   padding: 8px 4px;
-  color: #bdbdbd;
+  color: #c9c9c9;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -8536,7 +8536,7 @@ input, select, textarea {
   font-size: 16px;
 }
 input::placeholder, textarea::placeholder {
-  color: #b8b8b8;
+  color: #c9c9c9;
   opacity: 1;
 }
 
@@ -8567,7 +8567,7 @@ input::placeholder, textarea::placeholder {
 .barra-ranking-categoria div {
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, var(--visual-laranja), #ffb000);
+  background: linear-gradient(90deg, var(--visual-laranja), #ffb347);
 }
 .home-v3-barra-meta #barraMetaHome {
   background: #fff;
@@ -8699,4 +8699,226 @@ input::placeholder, textarea::placeholder {
   .visual-cenario-provavel .visual-valor {
     font-size: 1rem;
   }
+}
+
+/* =========================================================
+   VISUAL2 — ETAPA 1 da lista visual completa (25/12/2026)
+   Consistência geral de baixo risco, mantendo a identidade
+   escura/laranja: paleta única, cantos e espaçamentos
+   padronizados, sombras leves, títulos no mesmo padrão,
+   origens suaves, conquistas com brilho na medida, filtros
+   selecionados claros, fonte do sistema, botões pequenos
+   com toque maior e transição leve. Nenhuma função ou
+   conta alterada. Fica no fim para vencer regras antigas
+   sem apagar nada. Itens 18-22 e 24 ficam para depois.
+   ========================================================= */
+
+/* VISUAL2 item 1: paleta oficial em variáveis.
+   1 laranja principal, 1 claro, 2 cinzas, 1 verde,
+   1 vermelho. As cores parecidas espalhadas pelo arquivo
+   foram trocadas pelas equivalentes desta paleta. */
+:root {
+  --mms-laranja: #ff7a18;
+  --mms-laranja-claro: #ffb347;
+  --mms-cinza-leitura: #c9c9c9;
+  --mms-cinza-apoio: #a8a8a8;
+  --mms-verde: #4ade80;
+  --mms-vermelho: #ff6b6b;
+  --mms-raio-cartao: 20px;
+  --mms-raio-botao: 16px;
+  --mms-respiro: 14px;
+  --mms-sombra-cartao: 0 10px 28px rgba(0,0,0,.32);
+}
+
+/* VISUAL2 item 23: fonte do sistema no lugar de Arial,
+   mais bonita e legível, sem baixar fonte de fora. */
+body, button, input, select, textarea {
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+}
+
+/* VISUAL2 itens 2 e 6: cartões com o mesmo canto, mesmo
+   respiro entre eles e sombra mais leve. */
+.card, .mini-card, .metricas div,
+.home-v3-card, .home-v3-resumo-card, .home-v3-assistente,
+.conquistas-home, .origem-card-v2, .intel-card {
+  border-radius: var(--mms-raio-cartao);
+  margin-bottom: var(--mms-respiro);
+  box-shadow: var(--mms-sombra-cartao);
+}
+button { border-radius: var(--mms-raio-botao); }
+.destaque-home, .lider-card, .home-v3-hero {
+  border-radius: 24px;
+  box-shadow: 0 14px 36px rgba(255,122,24,.20);
+}
+.menu { box-shadow: 0 10px 28px rgba(0,0,0,.38); }
+
+/* VISUAL2 item 11: títulos de tela e de cartão no mesmo
+   padrão em todas as telas. */
+h1 { font-size: 28px; font-weight: 700; letter-spacing: -.5px; }
+.card h2, .titulo-card { font-size: 1.1rem; font-weight: 650; }
+.card h3, .titulo-card-linha h3 {
+  font-size: 1rem; font-weight: 650; letter-spacing: -.2px;
+}
+.subtitulo { color: var(--mms-cinza-leitura); font-size: .95rem; }
+
+/* VISUAL2 item 12: origens com cor suave e consistente:
+   mesma linhazinha de 2px, só muda a cor de identidade,
+   em versão discreta. Valores brancos, apoio legível. */
+.home-v3 .uber-box { border-top: 2px solid rgba(74,222,128,.5) !important; }
+.home-v3 .app99-box { border-top: 2px solid rgba(96,165,250,.5) !important; }
+.home-v3 .particular-box { border-top: 2px solid rgba(192,132,252,.5) !important; }
+.home-v3 .origem-box { border-radius: var(--mms-raio-botao); }
+.home-v3 .origem-box span { font-size: .78rem; color: var(--mms-cinza-leitura); }
+.home-v3 .origem-box small { font-size: .7rem; color: var(--mms-cinza-apoio); }
+
+/* VISUAL2 item 13: conquistas com brilho na medida e
+   laranja protagonista; texto um pouco maior para ler. */
+.home-v3 .conquista-box {
+  border: 1px solid rgba(255,122,24,.16) !important;
+  border-radius: var(--mms-raio-botao);
+  box-shadow: none !important;
+}
+.home-v3 .conquista-box:hover { border-color: rgba(255,122,24,.4) !important; }
+.home-v3 .icone-conquista { filter: none !important; text-shadow: none !important; }
+.home-v3 .conquista-box strong { font-size: .75rem; color: #fff !important; }
+.home-v3 .conquista-box small { font-size: .68rem; color: var(--mms-cinza-apoio) !important; }
+
+/* VISUAL2 itens 15 e 16: filtros e subabas com o
+   selecionado claro em laranja e toque confortável. */
+.filtros-corridas .filtro-corrida {
+  min-height: 44px; font-size: 12px; font-weight: 600;
+  color: var(--mms-cinza-leitura);
+}
+.filtros-corridas .filtro-corrida.ativo {
+  background: linear-gradient(135deg, var(--mms-laranja), var(--mms-laranja-claro));
+  color: #17100a; box-shadow: none;
+}
+.periodo-gastos button { min-height: 44px; opacity: .75; }
+.periodo-gastos button.ativo-periodo {
+  opacity: 1; color: #fff;
+  border: 1px solid var(--mms-laranja);
+  background: rgba(255,122,24,.18);
+  box-shadow: none;
+}
+.gastos-subaba { min-height: 48px; font-weight: 600; color: var(--mms-cinza-apoio); }
+.gastos-subaba.ativa {
+  color: #fff;
+  border-color: var(--mms-laranja);
+  background: linear-gradient(135deg, rgba(255,122,24,.32), rgba(255,122,24,.14));
+  box-shadow: none;
+}
+.historico-filtros-gh select, .historico-filtros-gh input {
+  min-height: 44px; border-radius: 12px;
+}
+
+/* VISUAL2 item 15: botões pequenos de editar/excluir com
+   área de toque maior para o dedo, mesmo desenho. */
+.gasto-btn-editar, .gasto-btn-excluir,
+.custo-fixo-item-acoes .custo-fixo-btn-editar,
+.custo-fixo-item-acoes .custo-fixo-btn-excluir {
+  width: 40px; height: 40px; min-width: 40px; max-width: 40px;
+  border-radius: 12px; font-size: 14px;
+}
+
+/* VISUAL2 item 17: transição leve padronizada entre telas,
+   respeitando quem desliga animações no celular. */
+.tela.ativa { animation: entradaTela .2s ease; }
+@media (prefers-reduced-motion: reduce) {
+  .tela.ativa { animation: none; }
+  * { transition: none !important; }
+}
+
+/* =========================================================
+   VISUAL3 — ETAPA 2 da lista visual (25/12/2026)
+   Deslize lateral tipo estrada, cascata leve na home,
+   esqueleto de carregamento e vazios amigáveis.
+   Nenhuma função ou conta alterada.
+   ========================================================= */
+
+/* VISUAL3: sem rolagem lateral durante o deslize. */
+body { overflow-x: hidden; }
+
+/* VISUAL3: deslize lateral tipo estrada (~250ms).
+   Indo para a direita no menu, a tela entra da direita;
+   voltando, entra da esquerda. */
+.tela.ativa.deslize-direita { animation: deslizeDireita .25s ease; }
+.tela.ativa.deslize-esquerda { animation: deslizeEsquerda .25s ease; }
+@keyframes deslizeDireita {
+  from { opacity: .35; transform: translateX(56px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes deslizeEsquerda {
+  from { opacity: .35; transform: translateX(-56px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+/* VISUAL3: cascata leve nos cartões da home, um depois
+   do outro, rápido e sem atrapalhar o toque. */
+#home.ativa .home-v3-hero,
+#home.ativa .tela-sobrou-card,
+#home.ativa .tela-lancar-dia,
+#home.ativa .home-v3-resumo,
+#home.ativa .home-v3-assistente,
+#home.ativa .home-v3-ranking-area,
+#home.ativa .conquistas-home,
+#home.ativa .origem-card-v2,
+#home.ativa .intel-card {
+  animation: cascataHome .3s ease backwards;
+}
+#home.ativa .tela-sobrou-card { animation-delay: .03s; }
+#home.ativa .tela-lancar-dia { animation-delay: .06s; }
+#home.ativa .home-v3-resumo { animation-delay: .09s; }
+#home.ativa .home-v3-assistente { animation-delay: .12s; }
+#home.ativa .home-v3-ranking-area { animation-delay: .15s; }
+#home.ativa .conquistas-home { animation-delay: .18s; }
+#home.ativa .origem-card-v2 { animation-delay: .21s; }
+#home.ativa .intel-card { animation-delay: .24s; }
+@keyframes cascataHome {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* VISUAL3 item 20: esqueleto pulsando no formato de
+   cartões enquanto carrega, em vez de só texto. */
+.esqueleto-mms { display: grid; gap: 10px; padding: 6px 0; }
+.esqueleto-mms span {
+  display: block; height: 44px;
+  border-radius: var(--mms-raio-botao, 16px);
+  background: linear-gradient(100deg,
+    rgba(255,255,255,.05) 40%,
+    rgba(255,122,24,.14) 50%,
+    rgba(255,255,255,.05) 60%);
+  background-size: 200% 100%;
+  animation: esqueletoPulso 1.2s ease-in-out infinite;
+}
+.esqueleto-mms span:nth-child(2) { height: 32px; opacity: .8; }
+.esqueleto-mms span:nth-child(3) { height: 32px; opacity: .55; }
+@keyframes esqueletoPulso {
+  from { background-position: 120% 0; }
+  to { background-position: -80% 0; }
+}
+
+/* VISUAL3 item 20: vazio amigável, frase curta e
+   próximo passo, sem cara de erro. */
+.minhas-vazio, .reserva-vazia, .custos-fixos-vazio {
+  color: var(--mms-cinza-leitura, #c9c9c9);
+  font-size: .92rem; line-height: 1.45;
+}
+
+/* VISUAL3: quem desliga animações no aparelho não vê
+   deslize, cascata nem pulso. */
+@media (prefers-reduced-motion: reduce) {
+  .tela.ativa.deslize-direita,
+  .tela.ativa.deslize-esquerda,
+  #home.ativa .home-v3-hero,
+  #home.ativa .tela-sobrou-card,
+  #home.ativa .tela-lancar-dia,
+  #home.ativa .home-v3-resumo,
+  #home.ativa .home-v3-assistente,
+  #home.ativa .home-v3-ranking-area,
+  #home.ativa .conquistas-home,
+  #home.ativa .origem-card-v2,
+  #home.ativa .intel-card,
+  .esqueleto-mms span { animation: none; }
 }

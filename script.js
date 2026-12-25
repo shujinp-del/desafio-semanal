@@ -2099,6 +2099,11 @@ function formatarData(data) {
 
 // 23/12/2026: cronômetro Jornada MMS removido a pedido do Andre; o ganho por hora usa o horário de começo/fim informado no lançamento do dia. Dados históricos de jornadas no Firebase foram preservados, só não são mais exibidos.
 
+// VISUAL3: deslize lateral tipo estrada. Guarda a seção
+// anterior do menu para saber para que lado deslizar;
+// login e telas internas não geram deslize estranho.
+let secaoAnteriorVISUAL3 = null;
+
 function abrirTela(id) {
 
   if (id === "adminTela" && !usuarioEhAdmin()) {
@@ -2108,14 +2113,40 @@ function abrirTela(id) {
   }
 
   document.querySelectorAll(".tela").forEach(tela => {
-    tela.classList.remove("ativa");
+    tela.classList.remove("ativa", "deslize-direita", "deslize-esquerda");
   });
 
   let tela = document.getElementById(id);
 
+  // VISUAL3: ordem do menu (Home, Corrida, Metas, Gráfico,
+  // Mais). Ir para a direita: a tela entra deslizando da
+  // direita; voltar: entra da esquerda, como trocar de
+  // faixa. Mesma seção ou login: sem deslize.
+  const ordemMenuVISUAL3 = {
+    home: 0, novaCorridaTela: 1, metasTela: 2,
+    graficoTela: 3, maisTela: 4,
+    contaTela: 4, grupoTela: 4, gastosTela: 4,
+    desafiosTela: 4, conquistasTela: 4, minhasTela: 4,
+    rankingTela: 4, historicoTela: 4, adminTela: 4
+  };
+  const secaoNovaVISUAL3 = ordemMenuVISUAL3[id];
+
   if (tela) {
     tela.classList.add("ativa");
+    if (
+      secaoAnteriorVISUAL3 !== null &&
+      secaoNovaVISUAL3 !== undefined &&
+      secaoNovaVISUAL3 !== secaoAnteriorVISUAL3
+    ) {
+      tela.classList.add(
+        secaoNovaVISUAL3 > secaoAnteriorVISUAL3
+          ? "deslize-direita"
+          : "deslize-esquerda"
+      );
+    }
   }
+  secaoAnteriorVISUAL3 =
+    secaoNovaVISUAL3 === undefined ? null : secaoNovaVISUAL3;
 
   // VISUAL item 14: menu inferior mostra onde você está.
   // Telas internas acendem a seção delas (quase tudo vive
@@ -2423,7 +2454,7 @@ function atualizarCampeonatoSemana() {
   if (!ranking || ranking.length === 0) {
 
     div.innerHTML = `
-      <p>Nenhum resultado esta semana.</p>
+      <p>Nenhum resultado esta semana ainda. Lance seu dia para entrar no ranking.</p>
     `;
 
     return;
@@ -2664,7 +2695,7 @@ if (filtroCorridaAtual !== "Todas") {
   if (minhas.length === 0) {
     lista.innerHTML = `
       <li class="minhas-vazio">
-        Nenhuma corrida registrada.
+        Nenhuma corrida registrada ainda. Toque em Corrida para lançar seu primeiro dia.
       </li>
     `;
   }
@@ -5901,15 +5932,17 @@ function atualizarGrafico() {
   if (!canvas) return;
 
   let dadosGrafico = obterRankingParaGrafico();
+  // VISUAL3 item 19: paleta do MMS (laranja, branco,
+  // verde, cinza), sem arco-íris.
   let cores = [
-  "#2563eb",
-  "#dc2626",
-  "#16a34a",
-  "#facc15",
-  "#9333ea",
-  "#f97316",
-  "#06b6d4",
-  "#ec4899"
+  "#ff7a18",
+  "#ffb347",
+  "#4ade80",
+  "#f5f5f5",
+  "#a8a8a8",
+  "#ff9d5c",
+  "#2f9e6e",
+  "#d97706"
 ];
 
   let total = dadosGrafico.reduce(
@@ -5967,7 +6000,7 @@ function atualizarGrafico() {
       ctx.save();
 
       ctx.fillStyle = "#ffffff";
-      ctx.font = "bold 20px Arial";
+      ctx.font = "600 18px system-ui, sans-serif"; // VISUAL3 item 19
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.shadowColor = "rgba(0,0,0,0.9)";
@@ -6016,17 +6049,18 @@ function atualizarGrafico() {
 
       datasets: [{
         data: dadosPizza,
+        // VISUAL3 item 19: fatias na paleta do MMS.
         backgroundColor: [
-          "#2563eb",
-          "#dc2626",
-          "#16a34a",
-          "#facc15",
-          "#9333ea",
-          "#f97316",
-          "#06b6d4",
-          "#ec4899",
-          "#84cc16",
-          "#a855f7"
+          "#ff7a18",
+          "#ffb347",
+          "#4ade80",
+          "#f5f5f5",
+          "#a8a8a8",
+          "#ff9d5c",
+          "#2f9e6e",
+          "#d97706",
+          "#c9c9c9",
+          "#7a4a21"
         ],
         borderColor: "#0b0b0b",
         borderWidth: 3,
@@ -6053,13 +6087,13 @@ function atualizarGrafico() {
         legend: {
           position: "bottom",
           labels: {
-            color: "#ffffff",
+            color: "#e8e8e8",
             padding: 16,
             boxWidth: 14,
             boxHeight: 14,
             font: {
               size: 12,
-              weight: "bold"
+              weight: "600"
             }
           }
         },
@@ -6346,15 +6380,17 @@ function atualizarGraficoLinha() {
   /*
     Paleta para diferenciar os motoristas
   */
+  // VISUAL3 item 19: linhas na paleta do MMS; a primeira
+  // (o próprio motorista) em laranja.
   const coresCorrida = [
-    "#22c55e",
-    "#3b82f6",
-    "#f97316",
-    "#a855f7",
-    "#ef4444",
-    "#eab308",
-    "#06b6d4",
-    "#ec4899"
+    "#ff7a18",
+    "#4ade80",
+    "#f5f5f5",
+    "#ffb347",
+    "#a8a8a8",
+    "#2f9e6e",
+    "#ff9d5c",
+    "#c9c9c9"
   ];
 
 
@@ -6435,9 +6471,9 @@ function atualizarGraficoLinha() {
 
                 font: {
 
-                  size: 11,
+                  size: 12,
 
-                  weight: "bold"
+                  weight: "600"
 
                 }
 
@@ -6471,7 +6507,7 @@ function atualizarGraficoLinha() {
             x: {
 
               ticks: {
-                color: "#d1d5db"
+                color: "#c9c9c9"
               },
 
               grid: {
@@ -6488,7 +6524,7 @@ function atualizarGraficoLinha() {
 
               ticks: {
 
-                color: "#d1d5db",
+                color: "#c9c9c9",
 
                 callback: function(valor) {
 
@@ -7869,7 +7905,7 @@ if (btnCompartilharGrupo) {
   cardSolicitacoesGrupo.style.display = "block";
 
   listaSolicitacoesGrupo.innerHTML =
-    "Carregando solicitações...";
+    "<div class=\"esqueleto-mms\" aria-label=\"Carregando solicitações\"><span></span><span></span></div>";
 
   carregarSolicitacoesGrupo();
 }
@@ -7931,7 +7967,7 @@ async function carregarExplorarGrupos() {
 
   if (!lista) return;
 
-  lista.innerHTML = "Carregando...";
+  lista.innerHTML = "<div class=\"esqueleto-mms\" aria-label=\"Carregando\"><span></span><span></span><span></span></div>"; // VISUAL3 item 20
 
   let gruposSnap =
     await getDocs(collection(db, "grupos"));

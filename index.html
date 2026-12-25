@@ -7,8 +7,11 @@
 
   <!-- TELA-FIX: versão no endereço força script e estilo novos
        juntos com este HTML, sem mistura com cache antigo. -->
-  <link rel="stylesheet" href="style.css?v=mms-v14">
+  <link rel="stylesheet" href="style.css?v=mms-v16">
   <link rel="manifest" href="manifest.json">
+  <!-- VISUAL3 item 22: favicon e ícone leves, de verdade. -->
+  <link rel="icon" href="favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="icon-192.png">
   <style>
     /* TELA-FIX: estilo essencial da tela inicial já no HTML,
        para o cartão nunca aparecer sem estilo se o CSS
@@ -68,7 +71,7 @@
     </div>
 
     <button class="home-v3-menu" onclick="abrirTela('maisTela')">
-      ☰
+      ⋯
     </button>
 
   </div>
@@ -565,7 +568,7 @@
     </section>
 
     <section id="maisTela" class="tela">
-  <h1>☰ Mais</h1>
+  <h1>⋯ Mais</h1>
 
   <p class="subtitulo">
     Funcionalidades extras do MMS
@@ -617,7 +620,7 @@
 </button>
 
     <button class="secundario">
-      ➕ Convidar amigos
+      ＋ Convidar amigos
     </button>
   </div>
 
@@ -716,7 +719,7 @@
   >
 
   <button onclick="criarGrupo()">
-    ➕ Criar Grupo
+    ＋ Criar Grupo
   </button>
 </div>
 <hr>
@@ -824,7 +827,7 @@
 
   <p>🏆 Campeonato semanal</p>
   <p>🎁 Premiações</p>
-  <p>➕ Convites</p>
+  <p>＋ Convites</p>
 </div>
 
 <div class="card card-explorar-grupos">
@@ -836,7 +839,7 @@
   </p>
 
   <div id="listaExplorarGrupos">
-    Carregando grupos...
+    <div class="esqueleto-mms" aria-label="Carregando"><span></span><span></span><span></span></div>
   </div>
 
 </div>
@@ -1176,7 +1179,7 @@
 <div class="card custos-fixos-card">
   <div class="custos-fixos-topo">
     <div>
-      <small>🐷 RESERVA DO CARRO</small>
+      <small>RESERVA DO CARRO</small>
       <h2>🔧 Reservas de manutenção</h2>
     </div>
   </div>
@@ -1186,7 +1189,7 @@
     desconta do lucro.
   </p>
   <div id="listaReservasCarro">
-    <p class="reserva-vazia">Carregando reservas...</p>
+    <div class="esqueleto-mms" aria-label="Carregando"><span></span><span></span><span></span></div>
   </div>
   <label for="nomeReservaCarro">Nome da reserva</label>
   <input id="nomeReservaCarro" type="text" placeholder="Ex: Pneus">
@@ -1203,12 +1206,12 @@
 <div id="conteudoGastosVariaveisParte2">
   <div class="card adicionar-gasto-card">
   <button onclick="abrirFormularioGasto()">
-    ➕ Adicionar gasto
+    ＋ Adicionar gasto
   </button>
 </div>
 
   <div class="card" id="formularioGasto" style="display:none;">
-    <h2>➕ Novo Gasto</h2>
+    <h2>＋ Novo Gasto</h2>
 
   <!-- G4/G6: trocar a categoria mostra/esconde litros e km e ajusta o padrão carro/pessoal -->
   <select id="categoriaGasto" onchange="aoTrocarCategoriaGasto()">
@@ -1853,7 +1856,7 @@ Sua coleção de medalhas e pódios conquistados no MMS.
     <h2>🏆 Campeonato da Semana</h2>
 
     <div id="campeaoSemana">
-        Carregando campeonato...
+        <div class="esqueleto-mms" aria-label="Carregando"><span></span><span></span><span></span></div>
     </div>
 
 </div>
@@ -2189,7 +2192,7 @@ Sua coleção de medalhas e pódios conquistados no MMS.
       </button>
 
       <button data-tela="novaCorridaTela" onclick="abrirTela('novaCorridaTela')">
-        ➕
+        ＋
         <span>Corrida</span>
       </button>
 
@@ -2204,7 +2207,7 @@ Sua coleção de medalhas e pódios conquistados no MMS.
       </button>
 
       <button data-tela="maisTela" onclick="abrirTela('maisTela')">
-        ☰
+        ⋯
         <span>Mais</span>
       </button>
     </nav>
@@ -2212,7 +2215,7 @@ Sua coleção de medalhas e pódios conquistados no MMS.
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <script type="module" src="script.js?v=mms-v14"></script>
+  <script type="module" src="script.js?v=mms-v16"></script>
 
 </body>
 </html>
