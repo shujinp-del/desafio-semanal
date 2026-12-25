@@ -47,6 +47,10 @@ let ranking = [];
 let corridasFirebase = [];
 let gastosFirebase = [];
 let rankingMetas = [];
+// SEG: documentos públicos mínimos do ranking (rankingPublico).
+let rankingPublicoDocs = [];
+let pararSincroniaPublico = null;
+let assinaturaPublicoSEG = "";
 let metaRecomendadaAtual = 0;
 let metaConservadoraAtual = 0;
 let metaDesafioAtual = 0;
@@ -252,6 +256,125 @@ function calcularResumoHomeTela(itensSemana, gastosSemana, chaveHoje) {
   };
 }
 
+
+// SEG-INICIO: funções puras do ranking público (testáveis).
+// O documento público guarda SÓ o que o ranking mostra: nome de
+// exibição, grupo, meta semanal e totais por semana (valor e
+// número de corridas). Nada de e-mail, origem, horário, gasto
+// ou lançamento individual de outro motorista.
+function chaveSemanaSEG(dataTexto) {
+  if (!dataTexto) return "";
+  const data = new Date(dataTexto + "T00:00:00");
+  if (isNaN(data.getTime())) return "";
+  const dia = data.getDay();
+  const diferenca = dia === 0 ? -6 : 1 - dia;
+  data.setDate(data.getDate() + diferenca);
+  return chaveDataLocal(data);
+}
+
+function montarDocumentoRankingPublicoSEG(dados) {
+  const corridas = Array.isArray(dados && dados.corridas) ? dados.corridas : [];
+  const semanas = {};
+  for (const item of corridas) {
+    if (!item || !item.data) continue;
+    const chave = chaveSemanaSEG(item.data);
+    if (!chave) continue;
+    if (!semanas[chave]) semanas[chave] = { total: 0, corridas: 0 };
+    semanas[chave].total += numeroSeguro(item.valor);
+    semanas[chave].corridas += Math.max(0, Math.round(numeroSeguro(item.corridas)));
+  }
+  const hoje = (dados && dados.hoje) || new Date();
+  const semanaAtual = chaveSemanaSEG(chaveDataLocal(hoje));
+  const atual = semanas[semanaAtual] || { total: 0, corridas: 0 };
+  const meta = Math.max(0, numeroSeguro(dados && dados.metaSemanal));
+  return {
+    uid: String((dados && dados.uid) || ""),
+    nomeExibicao: String((dados && dados.nomeExibicao) || "Motorista"),
+    grupoId: String((dados && dados.grupoId) || ""),
+    metaSemanal: meta,
+    semanaAtual,
+    totalSemana: atual.total,
+    corridasSemana: atual.corridas,
+    percentualMeta: meta > 0 ? Math.round((atual.total / meta) * 100) : 0,
+    semanas
+  };
+}
+
+// SEG: ranking de uma semana a partir dos documentos públicos.
+// grupoId vazio = todos; com grupoId, só membros daquele grupo.
+function rankingDaSemanaPublicoSEG(docs, chaveSemana, grupoId) {
+  const lista = [];
+  for (const docPublico of docs || []) {
+    if (!docPublico) continue;
+    if (grupoId && docPublico.grupoId !== grupoId) continue;
+    const semana = (docPublico.semanas || {})[chaveSemana];
+    if (!semana || numeroSeguro(semana.total) <= 0) continue;
+    const meta = Math.max(0, numeroSeguro(docPublico.metaSemanal));
+    lista.push({
+      uid: docPublico.uid || "",
+      nome: docPublico.nomeExibicao || "Motorista",
+      valor: numeroSeguro(semana.total),
+      corridas: Math.max(0, Math.round(numeroSeguro(semana.corridas))),
+      meta,
+      progresso: meta > 0 ? Math.round((numeroSeguro(semana.total) / meta) * 100) : 0
+    });
+  }
+  lista.sort((a, b) => b.valor - a.valor);
+  return lista;
+}
+// SEG-FIX: entrada do próprio motorista para os gráficos,
+// montada só das próprias corridas da semana selecionada.
+// Assim pizza e linha funcionam mesmo sem rankingPublico
+// (regras novas ainda não publicadas ou sincronização pendente).
+// Sem lançamento na semana, retorna null (estado vazio claro).
+function entradaPropriaGraficoSEG(corridasSemana, uid, nome) {
+  const lista = Array.isArray(corridasSemana) ? corridasSemana : [];
+  let valor = 0;
+  let corridas = 0;
+  const historico = [];
+  for (const item of lista) {
+    if (!item || !item.data) continue;
+    const valorItem = numeroSeguro(item.valor);
+    const corridasItem = Math.max(0, Math.round(numeroSeguro(item.corridas)));
+    valor += valorItem;
+    corridas += corridasItem;
+    historico.push({ data: item.data, valor: valorItem, corridas: corridasItem });
+  }
+  if (!historico.length || valor <= 0) return null;
+  return {
+    uid: String(uid || ""),
+    nome: String(nome || "Motorista"),
+    valor,
+    corridas,
+    historico
+  };
+}
+
+// SEG-FIX: junta o ranking público (quando existe) com a
+// entrada própria. A própria sempre entra com histórico diário
+// (só o dono vê o detalhe dia a dia); os demais vêm do público
+// só com total semanal, sem histórico. Público vazio + própria
+// presente = gráfico só do próprio motorista, nunca em branco.
+function mesclarRankingGraficoSEG(rankingPublico, entradaPropria) {
+  const lista = (Array.isArray(rankingPublico) ? rankingPublico : [])
+    .filter(item => item && numeroSeguro(item.valor) > 0)
+    .map(item => ({
+      ...item,
+      valor: numeroSeguro(item.valor),
+      historico: Array.isArray(item.historico) ? item.historico : []
+    }));
+  if (entradaPropria) {
+    const indice = lista.findIndex(
+      item => entradaPropria.uid && item.uid === entradaPropria.uid
+    );
+    if (indice >= 0) lista[indice] = entradaPropria;
+    else lista.push(entradaPropria);
+  }
+  lista.sort((a, b) => b.valor - a.valor);
+  return lista;
+}
+// SEG-FIM
+
 // B9: corridas precisam ser número inteiro maior ou igual a zero.
 function corridasValidas(valor) {
   if (valor === "" || valor === null || valor === undefined) return true;
@@ -381,6 +504,14 @@ onAuthStateChanged(auth, async usuario => {
     pararSincronia();
     pararSincronia = null;
   }
+  // SEG: para também a escuta do ranking público e limpa o
+  // estado, para não misturar contas no mesmo aparelho.
+  if (pararSincroniaPublico) {
+    pararSincroniaPublico();
+    pararSincroniaPublico = null;
+  }
+  rankingPublicoDocs = [];
+  assinaturaPublicoSEG = "";
 
   if (!usuario) {
     if (menu) {
@@ -455,82 +586,88 @@ usuarioLogado.innerText =
   iniciarSincronia();
 });
 
-async function obterCorridasSemanaDoGrupo(corridasSemana) {
-  if (!dadosUsuario || !dadosUsuario.grupoId) {
-    return [];
-  }
-
+// SEG: grava/atualiza o próprio documento público. Só escreve
+// quando algo mudou (assinatura), para não gastar escrita à toa.
+// Se as regras novas ainda não foram publicadas, a escrita é
+// barrada e tentamos de novo no próximo carregamento, sem
+// travar o app: os dados próprios continuam funcionando.
+async function sincronizarRankingPublicoSEG(forcar) {
+  if (!usuarioAtual || !dadosUsuario) return;
+  const nome = dadosUsuario.nomeExibicao ||
+    (usuarioAtual.email ? usuarioAtual.email.split("@")[0] : "Motorista");
+  const documento = montarDocumentoRankingPublicoSEG({
+    uid: usuarioAtual.uid,
+    nomeExibicao: nome,
+    grupoId: dadosUsuario.grupoId || "",
+    metaSemanal: dadosUsuario.metaSemanal || 0,
+    corridas: corridasFirebase
+  });
+  const assinatura = JSON.stringify(documento);
+  if (!forcar && assinatura === assinaturaPublicoSEG) return;
   try {
-    let grupoRef = doc(db, "grupos", dadosUsuario.grupoId);
-    let grupoSnap = await getDoc(grupoRef);
-
-    if (!grupoSnap.exists()) {
-      return [];
-    }
-
-    let grupo = grupoSnap.data();
-    let membros = grupo.membros || [];
-
-    let idsMembros = membros.map(m => m.uid);
-    let emailsMembros = membros.map(m => m.email);
-
-    return corridasSemana.filter(corrida =>
-      idsMembros.includes(corrida.uid) ||
-      emailsMembros.includes(corrida.email)
-    );
-
+    await setDoc(doc(db, "rankingPublico", usuarioAtual.uid), {
+      ...documento,
+      atualizadoEm: serverTimestamp()
+    });
+    assinaturaPublicoSEG = assinatura;
   } catch (erro) {
-    console.error("Erro ao obter corridas do grupo:", erro);
-    return [];
+    console.warn("SEG: ranking público ainda não gravou (regras novas pendentes?):", erro);
   }
 }
+
+// SEG: ranking da semana atual só com documentos públicos,
+// restrito ao grupo do usuário (como era antes).
+function atualizarRankingPublicoSEG() {
+  const chaveAtual = chaveSemanaSEG(chaveDataLocal(new Date()));
+  ranking = (dadosUsuario && dadosUsuario.grupoId)
+    ? rankingDaSemanaPublicoSEG(rankingPublicoDocs, chaveAtual, dadosUsuario.grupoId)
+    : [];
+  atualizarRanking();
+  atualizarCampeonatoSemana();
+  atualizarGrafico();
+  atualizarGraficoLinha();
+  atualizarAssistenteMMS();
+  atualizarLider();
+  atualizarHallFama();
+}
+
 function iniciarSincronia() {
+  // SEG: corridas agora são consultadas só do próprio usuário
+  // (where uid), nunca a coleção inteira.
   pararSincronia = onSnapshot(
-    collection(db, "corridas"),
+    query(collection(db, "corridas"), where("uid", "==", usuarioAtual.uid)),
     snapshot => {
-      let todasCorridas = [];
-      let corridasSemana = [];
-
+      let minhasCorridas = [];
       snapshot.forEach(docSnap => {
-        let item = docSnap.data();
-
-        let corrida = {
-          id: docSnap.id,
-          ...item
-        };
-
-        if (
-          corrida.nome &&
-          corrida.valor &&
-          corrida.data
-        ) {
-          todasCorridas.push(corrida);
-
-          if (estaNaSemanaAtual(corrida.data)) {
-            corridasSemana.push(corrida);
-          }
+        let corrida = { id: docSnap.id, ...docSnap.data() };
+        if (corrida.nome && corrida.valor && corrida.data) {
+          minhasCorridas.push(corrida);
         }
       });
+      corridasFirebase = minhasCorridas;
+      // SEG: lançamento criado/editado/excluído atualiza o
+      // documento público automaticamente.
+      sincronizarRankingPublicoSEG();
+      atualizarRankingMetas();
+      atualizarTudo();
+      atualizarHistoricoMensalCards();
+      atualizarComparativoMensal();
+    },
+    erro => console.error("SEG: erro ao ouvir corridas próprias:", erro)
+  );
 
-      corridasFirebase = todasCorridas;
-
-  obterCorridasSemanaDoGrupo(corridasSemana)
-  .then(corridasGrupoSemana => {
-    ranking = montarRanking(corridasGrupoSemana);
-
-    atualizarRanking();
-    atualizarCampeonatoSemana();
-    atualizarGrafico();
-    atualizarGraficoLinha();
-    atualizarAssistenteMMS();
-  });
-
-atualizarRankingMetas();
-
-atualizarTudo();
-atualizarHistoricoMensalCards();
-atualizarComparativoMensal();
-    }
+  // SEG: ranking lê só a coleção pública mínima.
+  pararSincroniaPublico = onSnapshot(
+    collection(db, "rankingPublico"),
+    snapshot => {
+      rankingPublicoDocs = [];
+      snapshot.forEach(docSnap => {
+        rankingPublicoDocs.push({ id: docSnap.id, ...docSnap.data() });
+      });
+      atualizarRankingPublicoSEG();
+      atualizarRankingMetas();
+    },
+    erro => console.warn("SEG: ranking público indisponível (regras novas pendentes?):", erro)
   );
 }
 
@@ -538,21 +675,18 @@ function montarRanking(corridas) {
   let mapa = {};
   corridas.forEach(item => {
     let chave = item.uid || item.email || item.nome.toLowerCase();
-    
-if (!mapa[chave]) {
-    mapa[chave] = {
-  uid: item.uid || "",
-  email: item.email || "",
-  nome: item.nome || item.email || "Motorista",
-  valor: 0,
-  corridas: 0,
-  historico: []
-};
+    if (!mapa[chave]) {
+      mapa[chave] = {
+        uid: item.uid || "",
+        email: item.email || "",
+        nome: item.nome || item.email || "Motorista",
+        valor: 0,
+        corridas: 0,
+        historico: []
+      };
     }
-
     mapa[chave].valor += numeroSeguro(item.valor);
     mapa[chave].corridas += Number(item.corridas || 0);
-
     mapa[chave].historico.push({
       id: item.id,
       data: item.data,
@@ -560,110 +694,58 @@ if (!mapa[chave]) {
       corridas: Number(item.corridas || 0)
     });
   });
-
   let lista = Object.values(mapa);
-
   lista.sort((a, b) => b.valor - a.valor);
-
   return lista;
 }
 
+// SEG: ranking de metas a partir dos documentos públicos.
+// Antes lia usuarios (e-mail e meta de todos) e corridas de
+// todos; agora mostra nome de exibição, nunca e-mail alheio.
+// Motorista antigo sem documento público entra no ranking
+// quando abrir o app e lançar/editar algo (documento é criado
+// na sincronização), sem quebrar a tela.
 async function atualizarRankingMetas() {
   let lista = document.getElementById("rankingMetas");
-
   if (!lista) return;
-
   lista.innerHTML = "";
 
-  let usuariosSnap = await getDocs(collection(db, "usuarios"));
-
+  const chaveAtual = chaveSemanaSEG(chaveDataLocal(new Date()));
+  const grupoId = (dadosUsuario && dadosUsuario.grupoId) || "";
   let rankingTemp = [];
-  let membrosGrupo = [];
 
-if (dadosUsuario && dadosUsuario.grupoId) {
-  let grupoSnap = await getDoc(
-    doc(db, "grupos", dadosUsuario.grupoId)
-  );
-
- if (grupoSnap.exists()) {
-
-  let grupo =
-    grupoSnap.data();
-
-  membrosGrupo =
-  grupo.membros || [];
-
-dadosUsuario.membrosGrupo =
-  membrosGrupo;
-
-carregarEventosGrupo();
-}
-}
-
-let emailsGrupo = membrosGrupo.map(m => m.email);
-
-  usuariosSnap.forEach(docSnap => {
-    let usuario = docSnap.data();
-    if (
-  dadosUsuario &&
-  dadosUsuario.grupoId &&
-  !emailsGrupo.includes(usuario.email)
-) {
-  return;
-}
-
-    if (!usuario.metaSemanal || usuario.metaSemanal <= 0) {
-      return;
-    }
-
-    let minhas = corridasFirebase.filter(
-      item =>
-        item.email === usuario.email &&
-        estaNaSemanaAtual(item.data)
-    );
-
-    let total = minhas.reduce(
-      (soma, item) => soma + numeroSeguro(item.valor),
-      0
-    );
-    console.log("Total:", total);
-console.log("Minhas:", minhas);
-
-    let progresso = Math.round(
-      (total / usuario.metaSemanal) * 100
-    );
-
+  for (const docPublico of rankingPublicoDocs) {
+    if (grupoId && docPublico.grupoId !== grupoId) continue;
+    const meta = numeroSeguro(docPublico.metaSemanal);
+    if (!meta || meta <= 0) continue;
+    const semana = (docPublico.semanas || {})[chaveAtual];
+    const total = semana ? numeroSeguro(semana.total) : 0;
     rankingTemp.push({
-      email: usuario.email,
-      progresso,
+      uid: docPublico.uid || docPublico.id || "",
+      nome: docPublico.nomeExibicao || "Motorista",
+      progresso: Math.round((total / meta) * 100),
       total,
-      meta: usuario.metaSemanal
+      meta
     });
-  });
+  }
 
   rankingTemp.sort((a, b) => b.progresso - a.progresso);
-
   rankingMetas = rankingTemp;
 
   rankingTemp.forEach((item, index) => {
     let medalha = `${index + 1}º`;
-
     if (index === 0) medalha = "🥇";
     if (index === 1) medalha = "🥈";
     if (index === 2) medalha = "🥉";
-
     lista.innerHTML += `
       <li>
         <div class="posicao">
-          ${medalha} ${item.email}
+          ${medalha} ${item.nome}
         </div>
-
         <br>
-
         <div class="valor">
           🎯 ${item.progresso}%
         </div>
-
         <div>
           💰 ${formatarMoeda(item.total)} de ${formatarMoeda(item.meta)}
         </div>
@@ -822,6 +904,8 @@ async function salvarMeta() {
 
     dadosUsuario.metaSemanal = meta;
 
+    // SEG: meta nova entra no documento público.
+    sincronizarRankingPublicoSEG(true);
     atualizarMetas();
     atualizarRankingMetas();
     atualizarMelhorDia();
@@ -865,6 +949,8 @@ window.salvarNomeExibicao = async function() {
       nomeExibicao: nome
     };
 
+    // SEG: nome novo entra no documento público.
+    sincronizarRankingPublicoSEG(true);
     alert("Nome de exibição salvo com sucesso!");
 
     atualizarTudo();
@@ -3239,25 +3325,13 @@ function atualizarLider() {
 
   if (!lider || !usuarioAtual) return;
 
- let corridasBase = corridasFirebase.filter(item =>
-  estaNaSemanaAtual(item.data)
-);
-
-if (
-  dadosUsuario &&
-  dadosUsuario.membrosGrupo &&
-  dadosUsuario.membrosGrupo.length > 0
-) {
-  let emailsGrupo =
-    dadosUsuario.membrosGrupo.map(membro => membro.email);
-
-  corridasBase = corridasBase.filter(item =>
-    emailsGrupo.includes(item.email)
-  );
-}
-
-let rankingSemana =
-  montarRanking(corridasBase);
+ // SEG: ranking da semana vem dos documentos públicos
+ // (grupo do usuário, ou todos se ele não tem grupo).
+ let rankingSemana = rankingDaSemanaPublicoSEG(
+   rankingPublicoDocs,
+   chaveSemanaSEG(chaveDataLocal(new Date())),
+   (dadosUsuario && dadosUsuario.grupoId) || ""
+ );
 
   let minhasSemana = corridasFirebase.filter(
     item =>
@@ -3283,12 +3357,10 @@ let rankingSemana =
     return;
   }
 
+  // SEG: posição pelo uid, sem depender de nome/e-mail.
   let posicao = rankingSemana.findIndex(
-  item =>
-    item.nome === dadosUsuario.nomeExibicao ||
-    item.nome === usuarioAtual.email ||
-    item.nome === usuarioAtual.displayName
-) + 1;
+    item => item.uid === usuarioAtual.uid
+  ) + 1;
 
   if (posicao <= 0) posicao = "-";
 
@@ -3375,59 +3447,50 @@ function atualizarHallFama() {
 
   if (!totalOuro || !totalPrata || !totalBronze || !historicoMedalhas) return;
 
-  let corridasBase = [...corridasFirebase];
-
-  if (
-    dadosUsuario &&
-    dadosUsuario.membrosGrupo &&
-    dadosUsuario.membrosGrupo.length > 0
-  ) {
-    let emailsGrupo = dadosUsuario.membrosGrupo.map(membro => membro.email);
-
-    corridasBase = corridasBase.filter(item =>
-      emailsGrupo.includes(item.email)
-    );
-  }
-
+  // SEG: Hall da Fama usa os totais semanais públicos de cada
+  // motorista (semana -> total/corridas), nunca os lançamentos
+  // individuais alheios. Com grupo, só membros do grupo atual.
   let semanas = {};
-
-  corridasBase.forEach(item => {
-    if (!item.data) return;
-
-    let inicio =
-  obterInicioSemana(
-    new Date(item.data + "T00:00:00")
-  );
-    let chaveSemana = chaveDataLocal(inicio);
-
-    if (!semanas[chaveSemana]) {
-      semanas[chaveSemana] = [];
+  const grupoIdHall = (dadosUsuario && dadosUsuario.grupoId) || "";
+  for (const docPublico of rankingPublicoDocs) {
+    if (grupoIdHall && docPublico.grupoId !== grupoIdHall) continue;
+    for (const [chaveSemana, semana] of Object.entries(docPublico.semanas || {})) {
+      if (!semanas[chaveSemana]) semanas[chaveSemana] = [];
+      semanas[chaveSemana].push({
+        uid: docPublico.uid || docPublico.id || "",
+        valor: numeroSeguro(semana && semana.total),
+        corridas: numeroSeguro(semana && semana.corridas)
+      });
     }
-
-    semanas[chaveSemana].push(item);
-  });
+  }
+  // SEG: garante a própria semana mesmo antes do documento
+  // público voltar do servidor.
+  if (!rankingPublicoDocs.some(d => (d.uid || d.id) === usuarioAtual.uid)) {
+    const proprio = montarDocumentoRankingPublicoSEG({
+      uid: usuarioAtual.uid,
+      nomeExibicao: dadosUsuario?.nomeExibicao || "Motorista",
+      grupoId: grupoIdHall,
+      metaSemanal: dadosUsuario?.metaSemanal || 0,
+      corridas: corridasFirebase
+    });
+    for (const [chaveSemana, semana] of Object.entries(proprio.semanas)) {
+      if (!semanas[chaveSemana]) semanas[chaveSemana] = [];
+      semanas[chaveSemana].push({ uid: usuarioAtual.uid, valor: semana.total, corridas: semana.corridas });
+    }
+  }
 
   let medalhas = [];
 
   Object.keys(semanas).forEach(chaveSemana => {
     let corridasSemana = semanas[chaveSemana];
 
-    let rankingSemana = montarRanking(corridasSemana);
-
-    let minhasSemana = corridasSemana.filter(item =>
-      item.uid === usuarioAtual.uid ||
-      item.email === usuarioAtual.email
-    );
-
-    if (minhasSemana.length === 0) return;
-
-    let totalUsuario = minhasSemana.reduce(
-      (soma, item) => soma + Number(item.valor || 0),
-      0
-    );
-
+    // SEG: posição pelo total semanal público de cada um.
+    let rankingSemana = [...corridasSemana].sort((a, b) => b.valor - a.valor);
+    let meuRegistro = rankingSemana.find(item => item.uid === usuarioAtual.uid);
+    if (!meuRegistro) return;
+    let totalUsuario = meuRegistro.valor;
     let posicao =
-      rankingSemana.findIndex(item => item.valor === totalUsuario) + 1;
+      rankingSemana.findIndex(item => item.uid === usuarioAtual.uid) + 1;
 
     if (posicao <= 0) return;
 
@@ -4417,13 +4480,37 @@ if (porcentagemParticularEl) {
 
 function obterRankingParaGrafico() {
 
-  if (semanaGraficoCarregada) {
+  // SEG-FIX: gráfico nunca depende só do rankingPublico.
+  // A entrada do próprio motorista vem das próprias corridas
+  // da semana selecionada; o público, quando disponível, só
+  // acrescenta os demais motoristas (total semanal).
+  const basePublica = semanaGraficoCarregada
+    ? rankingGraficoSemana
+    : ranking;
 
-    return rankingGraficoSemana;
-
+  if (!usuarioAtual) {
+    return mesclarRankingGraficoSEG(basePublica, null);
   }
 
-  return ranking;
+  let minhasSemana;
+  if (semanaGraficoCarregada) {
+    minhasSemana = corridasGraficoSemana;
+  } else {
+    const periodo = obterPeriodoSemanaGrafico();
+    minhasSemana = corridasFirebase.filter(item => {
+      if (!item.data) return false;
+      const dataCorrida = new Date(item.data + "T00:00:00");
+      return dataCorrida >= periodo.inicio && dataCorrida <= periodo.fim;
+    });
+  }
+
+  const nome = (dadosUsuario && dadosUsuario.nomeExibicao) ||
+    (usuarioAtual.email ? usuarioAtual.email.split("@")[0] : "Motorista");
+
+  return mesclarRankingGraficoSEG(
+    basePublica,
+    entradaPropriaGraficoSEG(minhasSemana, usuarioAtual.uid, nome)
+  );
 
 }
 function atualizarInsightSemanaGrafico() {
@@ -5111,6 +5198,22 @@ function atualizarGrafico() {
     0
   );
 
+  // SEG-FIX: sem dados na semana, mostra estado vazio claro
+  // em vez de pizza em branco; sem Chart.js, não quebra a tela.
+  if (!dadosGrafico.length || total <= 0 || typeof Chart === "undefined") {
+    if (grafico) {
+      grafico.destroy();
+      grafico = null;
+    }
+    const legendaVazia = document.getElementById("legendaGrafico");
+    if (legendaVazia) {
+      legendaVazia.innerHTML =
+        "<p>Sem lançamentos nesta semana ainda. " +
+        "Lance seu dia para ver o gráfico aqui.</p>";
+    }
+    return;
+  }
+
   let dadosPizza = usuarioEhAdmin()
     ? dadosGrafico.map(m => m.valor)
     : dadosGrafico.map(m =>
@@ -5370,8 +5473,37 @@ function atualizarGraficoLinha() {
   if (!canvas) return;
 
 
+  // SEG-FIX: a linha usa o detalhe dia a dia, que só existe
+  // para o próprio motorista (o público guarda só o total da
+  // semana). Entrada sem histórico não vira linha zerada nem
+  // quebra a função; sem nenhuma linha, estado vazio claro.
   let dadosGrafico =
-    obterRankingParaGrafico();
+    obterRankingParaGrafico().filter(motorista =>
+      Array.isArray(motorista.historico) &&
+      motorista.historico.length > 0
+    );
+
+  const vazioLinha =
+    document.getElementById("graficoLinhaVazio");
+
+  if (!dadosGrafico.length || typeof Chart === "undefined") {
+    if (graficoLinha) {
+      graficoLinha.destroy();
+      graficoLinha = null;
+    }
+    if (vazioLinha) {
+      vazioLinha.hidden = false;
+      vazioLinha.innerText =
+        "Sem lançamentos nesta semana ainda. " +
+        "Lance seu dia para ver sua evolução aqui.";
+    }
+    return;
+  }
+
+  if (vazioLinha) {
+    vazioLinha.hidden = true;
+    vazioLinha.innerText = "";
+  }
 
 
   /*
@@ -5413,7 +5545,7 @@ function atualizarGraficoLinha() {
         [0, 0, 0, 0, 0, 0, 0];
 
 
-      motorista.historico.forEach(item => {
+      (motorista.historico || []).forEach(item => {
 
         if (!item.data) return;
 
@@ -5739,14 +5871,21 @@ async function excluirConta(id, email) {
   }
 
   try {
-    let corridasSnap = await getDocs(collection(db, "corridas"));
+    // SEG: admin apaga só as corridas daquela conta, com
+    // consulta filtrada (não lê a coleção inteira).
+    let corridasSnap = await getDocs(
+      query(collection(db, "corridas"), where("email", "==", email))
+    );
 
     for (let documento of corridasSnap.docs) {
-      let corrida = documento.data();
+      await deleteDoc(documento.ref);
+    }
 
-      if (corrida.email === email) {
-        await deleteDoc(documento.ref);
-      }
+    // SEG: apaga também o documento público do ranking.
+    try {
+      await deleteDoc(doc(db, "rankingPublico", id));
+    } catch (erroPublico) {
+      console.warn("SEG: documento público não apagado:", erroPublico);
     }
 
     await deleteDoc(doc(db, "usuarios", id));
@@ -6268,133 +6407,39 @@ async function carregarSemanaGrafico() {
   }
 
 
-  /*
-    Descobre os membros
-    que devem aparecer.
-  */
-
-  let idsPermitidos = [];
-  let emailsPermitidos = [];
-
-
-  if (
-    dadosUsuario &&
-    dadosUsuario.grupoId
-  ) {
-
-    try {
-
-      let grupoSnap =
-        await getDoc(
-          doc(
-            db,
-            "grupos",
-            dadosUsuario.grupoId
-          )
-        );
-
-
-      if (grupoSnap.exists()) {
-
-        let membros =
-          grupoSnap.data().membros || [];
-
-
-        idsPermitidos =
-          membros
-            .map(item => item.uid)
-            .filter(Boolean);
-
-
-        emailsPermitidos =
-          membros
-            .map(item => item.email)
-            .filter(Boolean);
-
-      }
-
-    } catch (erro) {
-
-      console.error(
-        "Erro ao carregar grupo para gráfico:",
-        erro
-      );
-
-    }
-
-  }
-
-
-  /*
-    Filtra todas as corridas
-    para a semana selecionada.
-  */
-
+  // SEG: gráfico usa só as próprias corridas da semana
+  // selecionada; o resultado/ranking daquela semana vem dos
+  // documentos públicos (grupo, ou só o próprio sem grupo).
   corridasGraficoSemana =
     corridasFirebase.filter(item => {
-
-      if (!item.data) {
-        return false;
-      }
-
-
-      let dataCorrida =
-        new Date(
-          item.data + "T00:00:00"
-        );
-
-
-      let estaNaSemana =
-        dataCorrida >= inicio &&
-        dataCorrida <= fim;
-
-
-      if (!estaNaSemana) {
-        return false;
-      }
-
-
-      /*
-        Com grupo:
-        mostra os membros do grupo.
-      */
-
-      if (
-        dadosUsuario &&
-        dadosUsuario.grupoId
-      ) {
-
-        return (
-          idsPermitidos.includes(item.uid) ||
-          emailsPermitidos.includes(item.email)
-        );
-
-      }
-
-
-      /*
-        Sem grupo:
-        somente o próprio usuário.
-      */
-
-      return (
-        item.uid === usuarioAtual.uid ||
-        item.email === usuarioAtual.email
-      );
-
+      if (!item.data) return false;
+      let dataCorrida = new Date(item.data + "T00:00:00");
+      return dataCorrida >= inicio && dataCorrida <= fim;
     });
 
-
-  /*
-    Cria um ranking daquela
-    semana específica.
-  */
-
-  rankingGraficoSemana =
-    montarRanking(
-      corridasGraficoSemana
+  const chaveSemanaGrafico = chaveDataLocal(inicio);
+  if (dadosUsuario && dadosUsuario.grupoId) {
+    rankingGraficoSemana = rankingDaSemanaPublicoSEG(
+      rankingPublicoDocs, chaveSemanaGrafico, dadosUsuario.grupoId
     );
+  } else {
+    rankingGraficoSemana = rankingDaSemanaPublicoSEG(
+      rankingPublicoDocs.filter(d => (d.uid || d.id) === usuarioAtual.uid),
+      chaveSemanaGrafico, ""
+    );
+  }
 
+  // SEG-FIX: resultado da semana mostra o próprio motorista
+  // mesmo sem rankingPublico (regras novas pendentes).
+  rankingGraficoSemana = mesclarRankingGraficoSEG(
+    rankingGraficoSemana,
+    entradaPropriaGraficoSEG(
+      corridasGraficoSemana,
+      usuarioAtual.uid,
+      (dadosUsuario && dadosUsuario.nomeExibicao) ||
+        (usuarioAtual.email ? usuarioAtual.email.split("@")[0] : "Motorista")
+    )
+  );
 
   semanaGraficoCarregada = true;
 
@@ -7155,6 +7200,9 @@ if (grupo.eventos) {
     }
   }
   carregarExplorarGrupos();
+  // SEG: mantém grupoId do documento público atualizado
+  // (criar/entrar/sair de grupo reflete no ranking).
+  sincronizarRankingPublicoSEG();
 }
 
 async function carregarExplorarGrupos() {

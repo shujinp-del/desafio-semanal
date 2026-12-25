@@ -7,7 +7,7 @@
 
   <!-- TELA-FIX: versão no endereço força script e estilo novos
        juntos com este HTML, sem mistura com cache antigo. -->
-  <link rel="stylesheet" href="style.css?v=mms-v8">
+  <link rel="stylesheet" href="style.css?v=mms-v10">
   <link rel="manifest" href="manifest.json">
   <style>
     /* TELA-FIX: estilo essencial da tela inicial já no HTML,
@@ -2107,6 +2107,8 @@ Sua coleção de medalhas e pódios conquistados no MMS.
   <div class="card grafico-card-v2">
     <h3>🏁 Corrida da Semana</h3>
     <canvas id="graficoLinha"></canvas>
+    <!-- SEG-FIX: estado vazio claro quando não há lançamento na semana -->
+    <p id="graficoLinhaVazio" class="subtitulo" hidden></p>
   </div>
 
   <div id="comparativoSemanalCard"></div>
@@ -2171,7 +2173,7 @@ Sua coleção de medalhas e pódios conquistados no MMS.
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <script type="module" src="script.js?v=mms-v8"></script>
+  <script type="module" src="script.js?v=mms-v10"></script>
 
 </body>
 </html>

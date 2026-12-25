@@ -1,12 +1,11 @@
-// TELA-FIX: cache novo força a atualização de quem abriu a v7
-// (inclusive quem pegou HTML novo com script/estilo antigos).
-const CACHE = "mms-v8";
+// SEG: cache novo entrega o código do ranking público a todos.
+const CACHE = "mms-v10";
 
 const ARQUIVOS = [
   "./",
   "./index.html",
-  "./style.css?v=mms-v8",
-  "./script.js?v=mms-v8",
+  "./style.css?v=mms-v10",
+  "./script.js?v=mms-v10",
   "./manifest.json",
   "./icon-192.png",
   "./icon-512.png",
