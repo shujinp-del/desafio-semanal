@@ -7,7 +7,7 @@
 
   <!-- TELA-FIX: versão no endereço força script e estilo novos
        juntos com este HTML, sem mistura com cache antigo. -->
-  <link rel="stylesheet" href="style.css?v=mms-v23">
+  <link rel="stylesheet" href="style.css?v=mms-v25">
   <link rel="manifest" href="manifest.json">
   <!-- VISUAL3 item 22: favicon e ícone leves, de verdade. -->
   <link rel="icon" href="favicon.ico" sizes="any">
@@ -646,6 +646,12 @@
 
     <button onclick="abrirTela('adminTela')">
       Abrir painel admin
+    </button>
+
+    <!-- ENXUGAR: migração do admin roda uma vez; este botão
+         roda de novo quando entrar motorista antigo. -->
+    <button class="secundario" onclick="rodarMigracoesAdminENXUGAR()">
+      🔄 Rodar migrações de novo
     </button>
   </div>
 </section>
@@ -1844,17 +1850,8 @@ Sua coleção de medalhas e pódios conquistados no MMS.
   </span>
 </div>
 
+<!-- ENXUGAR: lista duplicada com o mesmo id removida. -->
 <ul id="listaMinhas" class="lista-minhas-v2"></ul>
-
-  <div class="titulo-lista-minhas">
-    <h2>📋 Lançamentos</h2>
-
-    <span>
-      Mais recentes primeiro
-    </span>
-  </div>
-
-  <ul id="listaMinhas" class="lista-minhas-v2"></ul>
 
 </section>
 
@@ -2246,8 +2243,9 @@ Sua coleção de medalhas e pódios conquistados no MMS.
 
   </div>
 
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <script type="module" src="script.js?v=mms-v23"></script>
+  <!-- ENXUGAR-FIX: Chart.js pré-carrega em segundo plano após o login;
+       abrir a tela Gráfico (versão fixa, no script.js). -->
+  <script type="module" src="script.js?v=mms-v25"></script>
 
 </body>
 </html>

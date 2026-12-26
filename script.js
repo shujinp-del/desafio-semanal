@@ -59,6 +59,148 @@ let metaDesafioAtual = 0;
 let grafico;
 let graficoLinha;
 
+// ENXUGAR top 5 (itens 9+10): redesenhar só a tela aberta.
+// Antes cada sincronização redesenhava umas 20 telas escondidas.
+// Agora cada bloco sabe em que tela vive: se ela está aberta,
+// desenha na hora; se não, fica marcado como pendente e desenha
+// ao abrir, sem número velho. Pedidos repetidos no mesmo instante
+// viram uma passada só. Funções puras para teste.
+let telaAtualENXUGAR = "loginTela";
+const pendentesENXUGAR = new Set();
+let atualizarTudoAgendadoENXUGAR = false;
+function deveDesenharAgoraENXUGAR(telaAtual, telasDoBloco) {
+  return Array.isArray(telasDoBloco) && telasDoBloco.includes(telaAtual);
+}
+function juntarPedidosENXUGAR(atuais, novos) {
+  return [...new Set([...(atuais || []), ...(novos || [])])];
+}
+// ENXUGAR top 5 (itens 11+12): cache em memória das cargas de
+// gastos/custos/reservas/pagamentos. Reabrir tela reaproveita o
+// que já carregou (5 min); salvar/editar/excluir força recarga,
+// então nunca mostra gasto velho depois de salvar.
+function cacheValidoENXUGAR(registro, uid, agora, validadeMs) {
+  return !!(registro && registro.uid === uid && registro.carregado &&
+    (agora - registro.em) < validadeMs);
+}
+const VALIDADE_CACHE_ENXUGAR = 5 * 60 * 1000;
+const cargasENXUGAR = {
+  gastos: { uid: "", em: 0, carregado: false, promessa: null },
+  custos: { uid: "", em: 0, carregado: false, promessa: null },
+  reservas: { uid: "", em: 0, carregado: false, promessa: null },
+  pagamentos: { uid: "", em: 0, carregado: false, promessa: null }
+};
+// ENXUGAR top 5 (item 6): Chart.js só ao abrir o Gráfico, em
+// versão fixa. Sem ele, a reserva em barras já mostra os números.
+// ENXUGAR-FIX: pré-carrega em segundo plano depois do login
+// (sem travar a abertura) e, se o primeiro endereço falhar,
+// tenta um segundo. Linha e pizza têm que aparecer sempre;
+// barras são só reserva enquanto baixa ou se a rede falhar.
+let promessaChartENXUGAR = null;
+function carregarChartJSENXUGAR() {
+  if (typeof Chart !== "undefined") return Promise.resolve(true);
+  if (promessaChartENXUGAR) return promessaChartENXUGAR;
+  const enderecosChartENXUGAR = [
+    "https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js",
+    "https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"
+  ];
+  promessaChartENXUGAR = new Promise(resolve => {
+    const tentarEnderecoENXUGAR = indice => {
+      if (indice >= enderecosChartENXUGAR.length) {
+        promessaChartENXUGAR = null;
+        resolve(false);
+        return;
+      }
+      const scriptChart = document.createElement("script");
+      scriptChart.src = enderecosChartENXUGAR[indice];
+      scriptChart.onload = () => {
+        if (typeof Chart !== "undefined") resolve(true);
+        else tentarEnderecoENXUGAR(indice + 1);
+      };
+      scriptChart.onerror = () => tentarEnderecoENXUGAR(indice + 1);
+      document.head.appendChild(scriptChart);
+    };
+    tentarEnderecoENXUGAR(0);
+  });
+  return promessaChartENXUGAR;
+}
+// ENXUGAR-FIX: baixa o Chart.js com calma depois que a Home
+// já abriu, para ele já estar pronto ao abrir o Gráfico.
+function preCarregarChartENXUGAR() {
+  const baixar = () => { carregarChartJSENXUGAR(); };
+  if (typeof requestIdleCallback === "function") {
+    requestIdleCallback(baixar, { timeout: 3000 });
+  } else {
+    setTimeout(baixar, 1500);
+  }
+}
+function blocosENXUGAR() {
+  return {
+    avisos: { telas: ["home"], desenhar: () => atualizarAvisosHome() },
+    lider: { telas: ["home"], desenhar: () => atualizarLider() },
+    assistente: { telas: ["home"], desenhar: () => atualizarAssistenteMMS() },
+    metricas: { telas: ["home", "desafiosTela"], desenhar: () => atualizarMetricas() },
+    inteligencia: { telas: ["home"], desenhar: () => atualizarInteligenciaHome() },
+    ranking: { telas: ["rankingTela"], desenhar: () => atualizarRanking() },
+    campeonato: { telas: ["rankingTela"], desenhar: () => atualizarCampeonatoSemana() },
+    rankingMetas: { telas: ["rankingTela", "metasTela"], desenhar: () => atualizarRankingMetas() },
+    hall: { telas: ["conquistasTela"], desenhar: () => atualizarHallFama() },
+    recordes: { telas: ["conquistasTela", "historicoTela"], desenhar: () => atualizarRecordes() },
+    grafico: { telas: ["graficoTela"], desenhar: () => { atualizarGrafico(); atualizarGraficoLinha(); } },
+    historicoCards: { telas: ["historicoTela", "graficoTela"], desenhar: () => atualizarHistoricoMensalCards() },
+    historicoMensal: { telas: ["historicoTela"], desenhar: () => atualizarHistoricoMensal() },
+    comparativo: { telas: ["historicoTela"], desenhar: () => atualizarComparativoMensal() },
+    minhas: { telas: ["minhasTela"], desenhar: () => atualizarMinhasCorridas() },
+    metas: { telas: ["metasTela"], desenhar: () => {
+      atualizarMetas(); atualizarMetaReal(); atualizarMelhorDia();
+      atualizarPiorDia(); atualizarFechamentoMensal();
+      atualizarMetaInteligente();
+    } },
+    grupo: { telas: ["grupoTela"], desenhar: () => {
+      if (grupoAtualGRUPOS) {
+        desenharRankingGrupoGRUPOS(grupoAtualGRUPOS);
+        desenharDesafioGrupoGRUPOS(grupoAtualGRUPOS);
+      }
+    } },
+    gastos: { telas: ["gastosTela"], desenhar: () => atualizarGastos() },
+    custos: { telas: ["gastosTela"], desenhar: () => atualizarCardCustosFixos() },
+    reservas: { telas: ["gastosTela"], desenhar: () => atualizarReservasCarro() },
+    pagamentos: { telas: ["gastosTela"], desenhar: () => renderizarHistoricoGastosGH() }
+  };
+}
+function pedirAtualizacaoENXUGAR(chaves) {
+  const blocos = blocosENXUGAR();
+  for (const chave of juntarPedidosENXUGAR([], chaves)) {
+    const bloco = blocos[chave];
+    if (!bloco) continue;
+    if (deveDesenharAgoraENXUGAR(telaAtualENXUGAR, bloco.telas)) {
+      pendentesENXUGAR.delete(chave);
+      try { bloco.desenhar(); }
+      catch (erroBloco) {
+        console.warn("ENXUGAR: bloco falhou:", chave, erroBloco);
+      }
+    } else {
+      pendentesENXUGAR.add(chave);
+    }
+  }
+}
+function executarPendentesENXUGAR(tela) {
+  telaAtualENXUGAR = tela;
+  const blocos = blocosENXUGAR();
+  for (const chave of [...pendentesENXUGAR]) {
+    const bloco = blocos[chave];
+    if (bloco && deveDesenharAgoraENXUGAR(tela, bloco.telas)) {
+      pendentesENXUGAR.delete(chave);
+      try { bloco.desenhar(); }
+      catch (erroBloco) {
+        console.warn("ENXUGAR: pendente falhou:", chave, erroBloco);
+      }
+    }
+  }
+}
+function limparPendentesCobertosENXUGAR(chaves) {
+  for (const chave of chaves || []) pendentesENXUGAR.delete(chave);
+}
+
 // GRAFICO-FIX: gráfico só nasce com a tela Gráfico visível e
 // com largura real. Antes ele também era criado com a tela
 // escondida (tamanho zero) a cada sincronização, e ao abrir a
@@ -73,9 +215,16 @@ function estadoGraficoGRAFICO(quantidadeDados, total, temChart) {
 }
 function telaGraficoVisivelGRAFICO(canvas) {
   const tela = document.getElementById("graficoTela");
-  const largura = canvas
+  // ENXUGAR-FIX: a reserva em barras esconde a caixa do
+  // canvas (largura zero). Medir só ela fazia o redesenho
+  // desistir para sempre depois que o Chart.js chegava, e
+  // linha/pizza nunca voltavam. Se a caixa está escondida
+  // pela reserva, mede a tela: aberta e com largura, desenha
+  // (o caminho "ok" reexibe a caixa antes de criar o gráfico).
+  let largura = canvas
     ? (canvas.parentElement ? canvas.parentElement.clientWidth : canvas.clientWidth)
     : 0;
+  if (!(largura > 0) && tela) largura = tela.clientWidth;
   return graficoDeveRenderizarGRAFICO(
     !!(tela && tela.classList.contains("ativa")),
     largura
@@ -1488,6 +1637,11 @@ usuarioLogado.innerText =
 
   abrirTela("home");
 
+  // ENXUGAR-FIX: Chart.js pré-carrega em segundo plano,
+  // sem travar a Home, para linha e pizza já nascerem
+  // prontas ao abrir o Gráfico.
+  preCarregarChartENXUGAR();
+
   iniciarSincronia();
 
   // COMPARACAO-FIX2: se for admin, traz de volta para a
@@ -1557,24 +1711,18 @@ function atualizarRankingPublicoSEG() {
         )
       )
     : comparacao.geral;
-  atualizarRanking();
-  atualizarCampeonatoSemana();
-  // COMPARACAO-FIX: documento público novo (outro motorista
-  // abriu o app) atualiza a tela Gráfico já aberta, em vez
-  // de esperar trocar de semana.
-  if (semanaGraficoCarregada) {
+  // ENXUGAR: documento público novo redesenha só o que está
+  // aberto (comparação protegida: Gráfico aberto recarrega a
+  // semana na hora; o resto fica pendente para ao abrir).
+  pedirAtualizacaoENXUGAR([
+    "ranking", "campeonato", "rankingMetas",
+    "lider", "assistente", "hall", "grupo"
+  ]);
+  if (telaAtualENXUGAR === "graficoTela") {
     carregarSemanaGrafico();
   } else {
-    atualizarGrafico();
-    atualizarGraficoLinha();
-  }
-  atualizarAssistenteMMS();
-  atualizarLider();
-  atualizarHallFama();
-  // GRUPOS: ranking da turma acompanha documento novo.
-  if (grupoAtualGRUPOS) {
-    desenharRankingGrupoGRUPOS(grupoAtualGRUPOS);
-    desenharDesafioGrupoGRUPOS(grupoAtualGRUPOS);
+    pendentesENXUGAR.add("grafico");
+    pendentesENXUGAR.add("historicoCards");
   }
 }
 
@@ -1591,8 +1739,28 @@ function atualizarRankingPublicoSEG() {
 // firestore-regras-comparacao.txt). Sem a regra, a escrita é
 // barrada, nada quebra e tenta de novo na próxima abertura.
 let migracaoComparacaoTentada = false;
-async function migrarRankingPublicoAdminCOMPARACAO() {
-  if (migracaoComparacaoTentada || !usuarioEhAdmin()) return;
+// ENXUGAR top 5 (item 13): migração do admin roda uma vez e
+// guarda a marca neste aparelho; botão manual no card Admin
+// roda de novo quando entrar motorista antigo. A comparação
+// continua protegida: a migração não foi apagada.
+function marcaMigracaoENXUGAR(nome) {
+  return "mmsMigracaoENXUGAR:" + nome + ":" +
+    (usuarioAtual ? usuarioAtual.uid : "");
+}
+function migracaoJaFeitaENXUGAR(nome) {
+  try { return localStorage.getItem(marcaMigracaoENXUGAR(nome)) === "1"; }
+  catch (erroMarca) { return false; }
+}
+function marcarMigracaoFeitaENXUGAR(nome) {
+  try { localStorage.setItem(marcaMigracaoENXUGAR(nome), "1"); }
+  catch (erroMarca) { /* sem marca, tenta de novo na próxima */ }
+}
+async function migrarRankingPublicoAdminCOMPARACAO(forcarENXUGAR) {
+  if (!usuarioEhAdmin()) return { criados: 0, barrados: 0 };
+  if (!forcarENXUGAR &&
+      (migracaoComparacaoTentada || migracaoJaFeitaENXUGAR("comparacao"))) {
+    return { criados: 0, barrados: 0, jaFeita: true };
+  }
   migracaoComparacaoTentada = true;
   try {
     const [usuariosSnap, corridasSnap, publicosSnap] = await Promise.all([
@@ -1629,9 +1797,28 @@ async function migrarRankingPublicoAdminCOMPARACAO() {
         criados, "criados,", barrados, "barrados (regra nova pendente?)"
       );
     }
+    // ENXUGAR: só marca como feita se nada foi barrado; com
+    // barreira (regra pendente), tenta de novo na próxima abertura.
+    if (barrados === 0) marcarMigracaoFeitaENXUGAR("comparacao");
+    return { criados, barrados };
   } catch (erro) {
     console.warn("COMPARACAO-FIX2: migração do ranking público não rodou:", erro);
+    return { criados: 0, barrados: 0, erro: true };
   }
+}
+// ENXUGAR: botão manual do admin para rodar as migrações de
+// novo (motorista antigo que voltou, por exemplo).
+async function rodarMigracoesAdminENXUGAR() {
+  if (!usuarioEhAdmin()) { alert("Acesso restrito ao admin."); return; }
+  const comparacao = await migrarRankingPublicoAdminCOMPARACAO(true);
+  const grupos = await migrarGruposAdminGRUPOS(true);
+  atualizarTudo();
+  alert(
+    "Migrações rodadas. Comparação: " + comparacao.criados +
+    " documento(s) criado(s)" +
+    (comparacao.barrados ? ", " + comparacao.barrados + " barrado(s)" : "") +
+    ". Grupos: " + ((grupos && grupos.migrados) || 0) + " migrado(s)."
+  );
 }
 
 function iniciarSincronia() {
@@ -1651,10 +1838,9 @@ function iniciarSincronia() {
       // SEG: lançamento criado/editado/excluído atualiza o
       // documento público automaticamente.
       sincronizarRankingPublicoSEG();
-      atualizarRankingMetas();
+      // ENXUGAR: uma passada só; histórico/comparativo/ranking
+      // de metas entram como blocos (abertos ou pendentes).
       atualizarTudo();
-      atualizarHistoricoMensalCards();
-      atualizarComparativoMensal();
     },
     erro => console.error("SEG: erro ao ouvir corridas próprias:", erro)
   );
@@ -1668,39 +1854,13 @@ function iniciarSincronia() {
         rankingPublicoDocs.push({ id: docSnap.id, ...docSnap.data() });
       });
       atualizarRankingPublicoSEG();
-      atualizarRankingMetas();
     },
     erro => console.warn("SEG: ranking público indisponível (regras novas pendentes?):", erro)
   );
 }
 
-function montarRanking(corridas) {
-  let mapa = {};
-  corridas.forEach(item => {
-    let chave = item.uid || item.email || item.nome.toLowerCase();
-    if (!mapa[chave]) {
-      mapa[chave] = {
-        uid: item.uid || "",
-        email: item.email || "",
-        nome: item.nome || item.email || "Motorista",
-        valor: 0,
-        corridas: 0,
-        historico: []
-      };
-    }
-    mapa[chave].valor += numeroSeguro(item.valor);
-    mapa[chave].corridas += Number(item.corridas || 0);
-    mapa[chave].historico.push({
-      id: item.id,
-      data: item.data,
-      valor: numeroSeguro(item.valor),
-      corridas: Number(item.corridas || 0)
-    });
-  });
-  let lista = Object.values(mapa);
-  lista.sort((a, b) => b.valor - a.valor);
-  return lista;
-}
+// ENXUGAR: função morta montarRanking removida (sem nenhum uso).
+
 
 // SEG: ranking de metas a partir dos documentos públicos.
 // Antes lia usuarios (e-mail e meta de todos) e corridas de
@@ -2512,6 +2672,8 @@ function abrirTela(id) {
     abrirTela("home");
     return;
   }
+  // ENXUGAR: guarda a tela aberta para redesenhar só ela.
+  telaAtualENXUGAR = id;
 
   document.querySelectorAll(".tela").forEach(tela => {
     tela.classList.remove("ativa", "deslize-direita", "deslize-esquerda");
@@ -2580,8 +2742,13 @@ function abrirTela(id) {
      ========================= */
 
   if (id === "home") {
+    // ENXUGAR: pendentes da Home desenham ao abrir.
+    executarPendentesENXUGAR("home");
     // G5/G9: avisos de vencimento e de gasto alto na home.
     carregarDadosHomeG5G9();
+  }
+  if (id === "conquistasTela") {
+    executarPendentesENXUGAR("conquistasTela");
   }
 
   /* =========================
@@ -2589,6 +2756,7 @@ function abrirTela(id) {
      ========================= */
 
   if (id === "metasTela") {
+    limparPendentesCobertosENXUGAR(["metas", "rankingMetas"]);
     carregarGastosFirebase();
     atualizarMetas();
     atualizarMetaReal();
@@ -2604,11 +2772,32 @@ function abrirTela(id) {
   }
 
   if (id === "graficoTela") {
+    limparPendentesCobertosENXUGAR(["grafico", "historicoCards"]);
     atualizarHistoricoMensalCards();
 
     offsetSemanaGrafico = 0;
 
     carregarSemanaGrafico();
+    // ENXUGAR: Chart.js só agora; enquanto baixa, as barras
+    // mostram os números. Ao chegar, redesenha linha e pizza.
+    // ENXUGAR-FIX: redesenho direto dos dois gráficos (além
+    // da semana) e resize depois do deslize, para a reserva
+    // em barras sempre dar lugar à linha e à pizza.
+    carregarChartJSENXUGAR().then(carregouChart => {
+      if (carregouChart && telaAtualENXUGAR === "graficoTela") {
+        carregarSemanaGrafico();
+        requestAnimationFrame(() => {
+          try { atualizarGrafico(); } catch (e) { console.warn("ENXUGAR-FIX pizza:", e); }
+          try { atualizarGraficoLinha(); } catch (e) { console.warn("ENXUGAR-FIX linha:", e); }
+          setTimeout(() => {
+            try {
+              if (grafico && grafico.resize) grafico.resize();
+              if (graficoLinha && graficoLinha.resize) graficoLinha.resize();
+            } catch (e) { console.warn("ENXUGAR-FIX resize:", e); }
+          }, 320);
+        });
+      }
+    });
 
     // GRAFICO-FIX: depois do deslize lateral, garante o
     // tamanho final dos gráficos já criados.
@@ -2623,23 +2812,32 @@ function abrirTela(id) {
   }
 
   if (id === "historicoTela") {
+  limparPendentesCobertosENXUGAR(["historicoCards"]);
+  executarPendentesENXUGAR("historicoTela");
   carregarGastosFirebase();
   atualizarHistoricoMensalCards();
 }
 
 if (id === "minhasTela") {
+  limparPendentesCobertosENXUGAR(["minhas"]);
   atualizarMinhasCorridas();
 }
 
 if (id === "rankingTela") {
+  limparPendentesCobertosENXUGAR(["rankingMetas"]);
+  executarPendentesENXUGAR("rankingTela");
   atualizarRankingMetas();
 }
 
 if (id === "grupoTela") {
+  limparPendentesCobertosENXUGAR(["grupo"]);
   carregarGrupo();
 }
 
 if (id === "gastosTela") {
+  limparPendentesCobertosENXUGAR(
+    ["gastos", "custos", "reservas", "pagamentos"]
+  );
   carregarGastosFirebase();
   carregarCustosFixos();
   // GH: pagamentos de custos fixos para o histórico (consulta).
@@ -2649,6 +2847,7 @@ if (id === "gastosTela") {
 }
 
 if (id === "desafiosTela") {
+  limparPendentesCobertosENXUGAR(["metricas"]);
   atualizarMetricas();
 }
 
@@ -2658,10 +2857,18 @@ window.abrirTela = abrirTela;
 
 
 
+// ENXUGAR: pedidos repetidos no mesmo instante viram uma
+// passada só (microtask, antes de pintar a tela).
 function atualizarTudo() {
+  if (atualizarTudoAgendadoENXUGAR) return;
+  atualizarTudoAgendadoENXUGAR = true;
+  queueMicrotask(() => {
+    atualizarTudoAgendadoENXUGAR = false;
+    executarAtualizarTudoENXUGAR();
+  });
+}
+function executarAtualizarTudoENXUGAR() {
   aplicarPrivacidadeMenus();
-  // G9: com faturamento atualizado, reavalia o alerta da home.
-  atualizarAvisosHome();
   let totalHojeCorrida =
   document.getElementById("totalHojeCorrida");
 
@@ -2740,35 +2947,15 @@ if (usuarioLogado) {
 }
 
 
-  atualizarRanking();
-  atualizarLider();
-  atualizarHallFama();
-  atualizarAssistenteMMS();
-  atualizarMetricas();
-  // INTEL itens 6 e 7: cartão de inteligência da home.
-  atualizarInteligenciaHome();
-  atualizarHistoricoMensalCards();
-  // GRUPOS: sincronização de corridas só redesenha ranking e
-  // desafio da turma com o que já está em memória. Recarregar
-  // o grupo inteiro a cada lançamento pesava e podia travar.
-  if (grupoAtualGRUPOS) {
-    desenharRankingGrupoGRUPOS(grupoAtualGRUPOS);
-    desenharDesafioGrupoGRUPOS(grupoAtualGRUPOS);
-  }
-  atualizarGrafico();
-  atualizarGraficoLinha();
-  atualizarHistoricoMensal();
-  atualizarRecordes();
-  atualizarComparativoMensal();
-  //atualizarMelhorSemana();
-  atualizarMinhasCorridas();
-  atualizarMetas();
-  atualizarMetaReal();
-  atualizarRankingMetas();
-  atualizarMelhorDia();
-  atualizarPiorDia();
-  atualizarFechamentoMensal();
-  atualizarMetaInteligente();
+  // ENXUGAR: só a tela aberta redesenha; o resto fica pendente
+  // e desenha ao abrir. Grupo nunca é buscado aqui: ranking e
+  // desafio da turma usam o que já está em memória (GRUPOS).
+  pedirAtualizacaoENXUGAR([
+    "avisos", "lider", "assistente", "metricas", "inteligencia",
+    "ranking", "campeonato", "rankingMetas", "hall", "recordes",
+    "grafico", "historicoCards", "historicoMensal", "comparativo",
+    "minhas", "metas", "grupo"
+  ]);
   
 }
 window.setValorRapido = function(valor) {
@@ -6659,81 +6846,8 @@ if (legenda) {
   });
 }
 }
-function atualizarInsightSemana() {
-  if (!usuarioAtual) return;
+// ENXUGAR: função morta atualizarInsightSemana removida (sem nenhum uso).
 
-  let melhorDiaEl = document.getElementById("insightMelhorDia");
-  let valorEl = document.getElementById("insightValor");
-  let corridasEl = document.getElementById("insightCorridas");
-  let msgEl = document.querySelector(".insight-msg");
-
-  if (!melhorDiaEl || !valorEl || !corridasEl) return;
-
-  let minhasSemana = corridasFirebase.filter(item =>
-    (
-      item.uid === usuarioAtual.uid ||
-      item.email === usuarioAtual.email
-    ) &&
-    estaNaSemanaAtual(item.data)
-  );
-
-  let mapaDias = {};
-  let totalSemana = 0;
-
-  minhasSemana.forEach(item => {
-    if (!item.data) return;
-
-    if (!mapaDias[item.data]) {
-      mapaDias[item.data] = {
-        valor: 0,
-        corridas: 0
-      };
-    }
-
-    mapaDias[item.data].valor += Number(item.valor || 0);
-    mapaDias[item.data].corridas += Number(item.corridas || 0);
-
-    totalSemana += Number(item.valor || 0);
-  });
-
-  let melhorData = null;
-
-  Object.keys(mapaDias).forEach(data => {
-    if (
-      !melhorData ||
-      mapaDias[data].valor > mapaDias[melhorData].valor
-    ) {
-      melhorData = data;
-    }
-  });
-
-  if (!melhorData) {
-    melhorDiaEl.innerText = "--";
-    valorEl.innerText = formatarMoeda(0);
-    corridasEl.innerText = 0;
-
-    if (msgEl) {
-      msgEl.innerText = "🚀 Continue nesse ritmo!";
-    }
-
-    return;
-  }
-
-  let dadosMelhorDia = mapaDias[melhorData];
-
-  melhorDiaEl.innerText = formatarData(melhorData);
-  valorEl.innerText = formatarMoeda(dadosMelhorDia.valor);
-  corridasEl.innerText = dadosMelhorDia.corridas;
-
-  let percentual = totalSemana > 0
-    ? Math.round((dadosMelhorDia.valor / totalSemana) * 100)
-    : 0;
-
-  if (msgEl) {
-    msgEl.innerText =
-      `🚀 Seu melhor dia representou ${percentual}% da semana.`;
-  }
-}
 function atualizarGraficoLinha() {
 
   let canvas =
@@ -7838,65 +7952,8 @@ async function carregarSemanaGrafico() {
 
 
 
-function atualizarComparativoSemanal() {
-  let card = document.getElementById("comparativoSemanalCard");
+// ENXUGAR: função morta atualizarComparativoSemanal removida (sem nenhum uso).
 
-  if (!card || !usuarioAtual) return;
-
-  let hoje = new Date();
-
-  let inicioSemanaAtual =
-  obterInicioSemana(hoje);
-
-  let inicioSemanaPassada = new Date(inicioSemanaAtual);
-  inicioSemanaPassada.setDate(inicioSemanaAtual.getDate() - 7);
-
-  let fimSemanaPassada = new Date(inicioSemanaAtual);
-
-  let totalAtual = 0;
-  let totalPassada = 0;
-
-  corridasFirebase.forEach(item => {
-    if (
-      item.uid !== usuarioAtual.uid &&
-      item.email !== usuarioAtual.email
-    ) return;
-
-    if (!item.data) return;
-
-    let data = new Date(item.data + "T00:00:00");
-
-    if (data >= inicioSemanaAtual) {
-      totalAtual += Number(item.valor || 0);
-    } else if (
-      data >= inicioSemanaPassada &&
-      data < fimSemanaPassada
-    ) {
-      totalPassada += Number(item.valor || 0);
-    }
-  });
-
-  let percentual = 0;
-
-  if (totalPassada > 0) {
-    percentual = ((totalAtual - totalPassada) / totalPassada) * 100;
-  }
-
-  let emoji = percentual >= 0 ? "🔥" : "📉";
-  let sinal = percentual >= 0 ? "+" : "";
-
-  card.innerHTML = `
-    <div class="card destaque-home">
-      <small>Comparação Semanal</small>
-
-      <h2>${emoji} ${sinal}${percentual.toFixed(1)}%</h2>
-
-      <p>Semana atual: ${formatarMoeda(totalAtual)}</p>
-
-      <p>Semana passada: ${formatarMoeda(totalPassada)}</p>
-    </div>
-  `;
-}
 
 function pesquisarSemanaHistorico() {
   let input = document.getElementById("dataPesquisaSemana");
@@ -8935,8 +8992,13 @@ async function reconciliarGrupoInternoGRUPOS() {
 // Tira e-mails antigos, completa campos, cria cartão e
 // convite de todos os grupos. Não apaga grupo nem membro.
 let migracaoGruposTentadaGRUPOS = false;
-async function migrarGruposAdminGRUPOS() {
-  if (migracaoGruposTentadaGRUPOS || !usuarioEhAdmin()) return;
+async function migrarGruposAdminGRUPOS(forcarENXUGAR) {
+  if (!usuarioEhAdmin()) return { migrados: 0 };
+  // ENXUGAR: uma vez por aparelho; botão manual roda de novo.
+  if (!forcarENXUGAR &&
+      (migracaoGruposTentadaGRUPOS || migracaoJaFeitaENXUGAR("grupos"))) {
+    return { migrados: 0, jaFeita: true };
+  }
   migracaoGruposTentadaGRUPOS = true;
   try {
     const [gruposSnap, usuariosSnap] = await Promise.all([
@@ -8982,8 +9044,11 @@ async function migrarGruposAdminGRUPOS() {
     if (migrados) {
       console.log("GRUPOS: grupos migrados sem e-mail:", migrados);
     }
+    marcarMigracaoFeitaENXUGAR("grupos");
+    return { migrados };
   } catch (erro) {
     console.warn("GRUPOS: migração de grupos não rodou:", erro);
+    return { migrados: 0, erro: true };
   }
 }
 
@@ -10745,7 +10810,7 @@ async function salvarGasto() {
 
     limparFormularioGasto();
 
-    await carregarGastosFirebase();
+    await carregarGastosFirebase(true);
 
   } catch (erro) {
 
@@ -10845,7 +10910,7 @@ async function excluirGasto(id) {
       doc(db, "gastos", id)
     );
 
-    await carregarGastosFirebase();
+    await carregarGastosFirebase(true);
 
     alert("🗑️ Gasto excluído!");
   } catch (erro) {
@@ -10853,10 +10918,23 @@ async function excluirGasto(id) {
     alert("Erro ao excluir gasto.");
   }
 }
-async function carregarGastosFirebase() {
+async function carregarGastosFirebase(forcarENXUGAR) {
   if (!usuarioAtual) return;
-  
-
+  // ENXUGAR: reaproveita a carga recente; salvar/editar/excluir
+  // chama com forçar, então nunca mostra gasto velho.
+  const registroENXUGAR = cargasENXUGAR.gastos;
+  if (!forcarENXUGAR && cacheValidoENXUGAR(
+      registroENXUGAR, usuarioAtual.uid, Date.now(),
+      VALIDADE_CACHE_ENXUGAR)) {
+    pedirAtualizacaoENXUGAR(["gastos", "avisos", "metricas"]);
+    return;
+  }
+  if (!forcarENXUGAR && registroENXUGAR.promessa &&
+      registroENXUGAR.uid === usuarioAtual.uid) {
+    return registroENXUGAR.promessa;
+  }
+  registroENXUGAR.uid = usuarioAtual.uid;
+  registroENXUGAR.promessa = (async () => {
   try {
 
     const consultaGastos = query(
@@ -10884,12 +10962,10 @@ async function carregarGastosFirebase() {
     // G10: lança as recorrências vencidas antes de desenhar a tela.
     await processarRecorrenciasGastos();
 
-    atualizarGastos();
-    // G9: gasto novo pode disparar (ou limpar) o alerta da home.
-    atualizarAvisosHome();
-    // TELA: com os gastos carregados, o "Sobrou de verdade"
-    // da home usa o valor certo (sem esperar outra atualização).
-    atualizarMetricas();
+    registroENXUGAR.carregado = true;
+    registroENXUGAR.em = Date.now();
+    // ENXUGAR: desenha só telas abertas (gastos/home).
+    pedirAtualizacaoENXUGAR(["gastos", "avisos", "metricas"]);
 
   } catch (erro) {
 
@@ -10899,6 +10975,9 @@ async function carregarGastosFirebase() {
     );
 
   }
+  })();
+  try { await registroENXUGAR.promessa; }
+  finally { registroENXUGAR.promessa = null; }
 }
 
 function abrirFormularioCustoFixo() {
@@ -10940,10 +11019,22 @@ let reservasCarroFirebase = [];
 let ultimaCargaHomeG5G9 = { uid: "", em: 0, promessa: null };
 
 
-async function carregarCustosFixos() {
+async function carregarCustosFixos(forcarENXUGAR) {
 
   if (!usuarioAtual) return;
-
+  const registroENXUGAR = cargasENXUGAR.custos;
+  if (!forcarENXUGAR && cacheValidoENXUGAR(
+      registroENXUGAR, usuarioAtual.uid, Date.now(),
+      VALIDADE_CACHE_ENXUGAR)) {
+    pedirAtualizacaoENXUGAR(["custos", "avisos"]);
+    return;
+  }
+  if (!forcarENXUGAR && registroENXUGAR.promessa &&
+      registroENXUGAR.uid === usuarioAtual.uid) {
+    return registroENXUGAR.promessa;
+  }
+  registroENXUGAR.uid = usuarioAtual.uid;
+  registroENXUGAR.promessa = (async () => {
   try {
 
     const consultaCustos = query(
@@ -10968,9 +11059,9 @@ async function carregarCustosFixos() {
 
     });
 
-    atualizarCardCustosFixos();
-    // G5: vencimento próximo aparece também na home.
-    atualizarAvisosHome();
+    registroENXUGAR.carregado = true;
+    registroENXUGAR.em = Date.now();
+    pedirAtualizacaoENXUGAR(["custos", "avisos"]);
 
   } catch (erro) {
 
@@ -10980,6 +11071,9 @@ async function carregarCustosFixos() {
     );
 
   }
+  })();
+  try { await registroENXUGAR.promessa; }
+  finally { registroENXUGAR.promessa = null; }
 }
 
 
@@ -11208,8 +11302,21 @@ function carregarDadosHomeG5G9() {
 }
 
 // G5: carrega as reservas de manutenção do usuário.
-async function carregarReservasCarro() {
+async function carregarReservasCarro(forcarENXUGAR) {
   if (!usuarioAtual) return;
+  const registroENXUGAR = cargasENXUGAR.reservas;
+  if (!forcarENXUGAR && cacheValidoENXUGAR(
+      registroENXUGAR, usuarioAtual.uid, Date.now(),
+      VALIDADE_CACHE_ENXUGAR)) {
+    pedirAtualizacaoENXUGAR(["reservas"]);
+    return;
+  }
+  if (!forcarENXUGAR && registroENXUGAR.promessa &&
+      registroENXUGAR.uid === usuarioAtual.uid) {
+    return registroENXUGAR.promessa;
+  }
+  registroENXUGAR.uid = usuarioAtual.uid;
+  registroENXUGAR.promessa = (async () => {
   try {
     const snapshot = await getDocs(query(
       collection(db, "reservasCarro"),
@@ -11219,10 +11326,15 @@ async function carregarReservasCarro() {
     snapshot.forEach(docSnap => {
       reservasCarroFirebase.push({ id: docSnap.id, ...docSnap.data() });
     });
-    atualizarReservasCarro();
+    registroENXUGAR.carregado = true;
+    registroENXUGAR.em = Date.now();
+    pedirAtualizacaoENXUGAR(["reservas"]);
   } catch (erro) {
     console.error("Erro ao carregar reservas do carro:", erro);
   }
+  })();
+  try { await registroENXUGAR.promessa; }
+  finally { registroENXUGAR.promessa = null; }
 }
 
 // G5: desenha cada reserva com separar/dia, guardado e falta.
@@ -11294,7 +11406,7 @@ async function salvarReservaCarro() {
     document.getElementById("nomeReservaCarro").value = "";
     document.getElementById("valorReservaCarro").value = "";
     document.getElementById("prazoReservaCarro").value = "";
-    await carregarReservasCarro();
+    await carregarReservasCarro(true);
     alert("✅ Reserva criada!");
   } catch (erro) {
     console.error("Erro ao salvar reserva:", erro);
@@ -11307,7 +11419,7 @@ async function excluirReservaCarro(id) {
   if (!confirm("Deseja excluir esta reserva?")) return;
   try {
     await deleteDoc(doc(db, "reservasCarro", id));
-    await carregarReservasCarro();
+    await carregarReservasCarro(true);
   } catch (erro) {
     console.error("Erro ao excluir reserva:", erro);
     alert("Não foi possível excluir a reserva.");
@@ -11476,117 +11588,8 @@ function formatarDataCustoFixo(data) {
   return `${dia}/${mes}/${ano}`;
 }
 
-function calcularMediaDiariaFaturamento30Dias() {
+// ENXUGAR: função morta calcularMediaDiariaFaturamento30Dias removida (sem nenhum uso).
 
-  if (!Array.isArray(corridasFirebase)) {
-    return 0;
-  }
-
-  const hoje = new Date();
-  hoje.setHours(23, 59, 59, 999);
-
-  const inicioPeriodo = new Date(hoje);
-  inicioPeriodo.setDate(
-    inicioPeriodo.getDate() - 29
-  );
-  inicioPeriodo.setHours(0, 0, 0, 0);
-
-
-  const faturamentoPorDia = {};
-
-
-  corridasFirebase.forEach(corrida => {
-
-    if (
-  !usuarioAtual ||
-  corrida.uid !== usuarioAtual.uid
-) {
-  return;
-}
-
-
-
-    if (!corrida.data) return;
-
-    // Datas do MMS são tratadas localmente.
-    const partes =
-      corrida.data.split("-").map(Number);
-
-    if (partes.length !== 3) return;
-
-    const [ano, mes, dia] = partes;
-
-    const dataCorrida =
-      new Date(ano, mes - 1, dia);
-
-    dataCorrida.setHours(12, 0, 0, 0);
-
-
-    if (
-      dataCorrida < inicioPeriodo ||
-      dataCorrida > hoje
-    ) {
-      return;
-    }
-
-
-    const chaveDia =
-      `${ano}-${String(mes).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
-
-
-    if (!faturamentoPorDia[chaveDia]) {
-      faturamentoPorDia[chaveDia] = 0;
-    }
-
-
-    faturamentoPorDia[chaveDia] +=
-      Number(corrida.valor) || 0;
-
-  });
-
-
-  const valoresDias =
-    Object.values(faturamentoPorDia)
-      .filter(valor => valor > 0);
-
-
-  if (valoresDias.length === 0) {
-    return 0;
-  }
-
-
-  const faturamentoTotal =
-    valoresDias.reduce(
-      (total, valor) => total + valor,
-      0
-    );
-
-console.log(
-  "📊 DIAGNÓSTICO MÉDIA 30 DIAS",
-  {
-    inicioPeriodo:
-      inicioPeriodo.toLocaleDateString("pt-BR"),
-
-    hoje:
-      hoje.toLocaleDateString("pt-BR"),
-
-    faturamentoPorDia,
-
-    diasComFaturamento:
-      valoresDias.length,
-
-    faturamentoTotal,
-
-    media:
-      faturamentoTotal / valoresDias.length
-  }
-);
-  return (
-    faturamentoTotal /
-    valoresDias.length
-  );
-
-}
 function calcularMediaOperacional30Dias() {
 
   if (
@@ -13021,10 +13024,10 @@ else if (frequencia === "unico") {
     // 5. ATUALIZA A TELA
     // ==============================
 
-    await carregarCustosFixos();
+    await carregarCustosFixos(true);
 
     // GH: o pagamento recém-confirmado já aparece no histórico.
-    await carregarPagamentosCustosFixosGH();
+    await carregarPagamentosCustosFixosGH(true);
 
 
     if (!continuaAtivo) {
@@ -13086,7 +13089,7 @@ async function excluirCustoFixo(id) {
       doc(db, "custosFixos", id)
     );
 
-    await carregarCustosFixos();
+    await carregarCustosFixos(true);
 
     alert("🗑️ Custo fixo excluído!");
 
@@ -13276,7 +13279,7 @@ totalParcelas,
 
     fecharFormularioCustoFixo();
 
-    await carregarCustosFixos();
+    await carregarCustosFixos(true);
 
 
     if (estavaEditando) {
@@ -13602,8 +13605,21 @@ function montarHistoricoGH(
 // antigo sem uid não vem nessa consulta — de propósito, para
 // nunca mostrar pagamento de outra conta — e sem data
 // utilizável ele aparece em "Sem data" no filtro "todos".
-async function carregarPagamentosCustosFixosGH() {
+async function carregarPagamentosCustosFixosGH(forcarENXUGAR) {
   if (!usuarioAtual) return;
+  const registroENXUGAR = cargasENXUGAR.pagamentos;
+  if (!forcarENXUGAR && cacheValidoENXUGAR(
+      registroENXUGAR, usuarioAtual.uid, Date.now(),
+      VALIDADE_CACHE_ENXUGAR)) {
+    pedirAtualizacaoENXUGAR(["pagamentos"]);
+    return;
+  }
+  if (!forcarENXUGAR && registroENXUGAR.promessa &&
+      registroENXUGAR.uid === usuarioAtual.uid) {
+    return registroENXUGAR.promessa;
+  }
+  registroENXUGAR.uid = usuarioAtual.uid;
+  registroENXUGAR.promessa = (async () => {
 
   const uid = usuarioAtual.uid;
   const minhaCarga = ++cargaPagamentosCustosFixosGH;
@@ -13633,6 +13649,8 @@ async function carregarPagamentosCustosFixosGH() {
       });
     });
     pagamentosCustosFixosUidGH = uid;
+    registroENXUGAR.carregado = true;
+    registroENXUGAR.em = Date.now();
   } catch (erro) {
     console.error(
       "Erro ao carregar pagamentos de custos fixos do histórico:",
@@ -13647,7 +13665,10 @@ async function carregarPagamentosCustosFixosGH() {
   }
 
   // GH: redesenha só o histórico; resumo e lucro não mudam.
-  renderizarHistoricoGastosGH();
+  pedirAtualizacaoENXUGAR(["pagamentos"]);
+  })();
+  try { await registroENXUGAR.promessa; }
+  finally { registroENXUGAR.promessa = null; }
 }
 
 // GH: lê os filtros da tela e redesenha só o histórico, sem
@@ -14621,6 +14642,7 @@ window.excluirConta = excluirConta;
 window.removerAdmin = removerAdmin;
 window.baixarBackup = baixarBackup;
 window.migrarRankingPublicoAdminCOMPARACAO = migrarRankingPublicoAdminCOMPARACAO;
+window.rodarMigracoesAdminENXUGAR = rodarMigracoesAdminENXUGAR;
 window.pesquisarSemanaHistorico = pesquisarSemanaHistorico;
 window.usarMetaRecomendada = usarMetaRecomendada;
 window.usarMetaConservadora =usarMetaConservadora;
