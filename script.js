@@ -22,7 +22,8 @@ import {
   getDoc,
   serverTimestamp,
   query,
-  where
+  where,
+  runTransaction
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 const firebaseConfig = {
   apiKey: "AIzaSyBrfxwL7BCUQSInVnP7Mx4jnmhNFazABfE",
@@ -1493,6 +1494,12 @@ usuarioLogado.innerText =
   // comparação quem já lançava antes da segurança e ainda
   // não abriu o MMS novo. Roda em segundo plano, sem travar.
   migrarRankingPublicoAdminCOMPARACAO();
+
+  // GRUPOS: ficha e grupo se reconciliam ao abrir (aceito
+  // pelo dono entra sozinho) e o admin migra grupos antigos
+  // sem e-mail. Em segundo plano, sem travar a Home.
+  reconciliarGrupoGRUPOS();
+  migrarGruposAdminGRUPOS();
 });
 
 // SEG: grava/atualiza o próprio documento público. Só escreve
@@ -1564,6 +1571,11 @@ function atualizarRankingPublicoSEG() {
   atualizarAssistenteMMS();
   atualizarLider();
   atualizarHallFama();
+  // GRUPOS: ranking da turma acompanha documento novo.
+  if (grupoAtualGRUPOS) {
+    desenharRankingGrupoGRUPOS(grupoAtualGRUPOS);
+    desenharDesafioGrupoGRUPOS(grupoAtualGRUPOS);
+  }
 }
 
 // COMPARACAO-FIX2: migração automática pelo admin, uma vez
@@ -1720,6 +1732,12 @@ async function atualizarRankingMetas() {
     });
   }
 
+  const escopoMetas = document.getElementById("escopoRankingMetas");
+  if (escopoMetas) {
+    escopoMetas.textContent = grupoId
+      ? "Meu grupo — " + ((dadosUsuario && dadosUsuario.grupoNome) || "minha turma")
+      : "Geral — todos os motoristas do MMS";
+  }
   rankingTemp.sort((a, b) => b.progresso - a.progresso);
   rankingMetas = rankingTemp;
 
@@ -2730,7 +2748,13 @@ if (usuarioLogado) {
   // INTEL itens 6 e 7: cartão de inteligência da home.
   atualizarInteligenciaHome();
   atualizarHistoricoMensalCards();
-  carregarGrupo();
+  // GRUPOS: sincronização de corridas só redesenha ranking e
+  // desafio da turma com o que já está em memória. Recarregar
+  // o grupo inteiro a cada lançamento pesava e podia travar.
+  if (grupoAtualGRUPOS) {
+    desenharRankingGrupoGRUPOS(grupoAtualGRUPOS);
+    desenharDesafioGrupoGRUPOS(grupoAtualGRUPOS);
+  }
   atualizarGrafico();
   atualizarGraficoLinha();
   atualizarHistoricoMensal();
@@ -4541,7 +4565,7 @@ function atualizarLider() {
   <div class="mms-rk-v1">
 
     <div class="mms-rk-topo">
-      🏆 RANKING DA SEMANA
+      🏆 RANKING DA SEMANA — ${dadosUsuario && dadosUsuario.grupoId ? 'Meu grupo' : 'Geral, todos do MMS'}
     </div>
 
     <div class="mms-rk-conteudo">
@@ -4634,6 +4658,12 @@ function atualizarHallFama() {
     }
   }
 
+  const escopoHall = document.getElementById("escopoHallFama");
+  if (escopoHall) {
+    escopoHall.textContent = grupoIdHall
+      ? "Meu grupo — " + ((dadosUsuario && dadosUsuario.grupoNome) || "minha turma")
+      : "Geral — todos os motoristas do MMS";
+  }
   let medalhas = [];
 
   Object.keys(semanas).forEach(chaveSemana => {
@@ -8149,737 +8179,2008 @@ function usarMetaDesafio() {
   alert("🔴 Meta desafio aplicada!");
 }
 
-function gerarCodigoGrupo() {
-  const caracteres = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-  let codigo = "MMS-";
+/* =====================================================
+   GRUPOS (etapas 1 a 4, 26/12/2026): grupo refeito sem
+   depender de admin global. A lista de membros do grupo é
+   a verdade; a ficha do motorista se sincroniza sozinha ao
+   abrir o app. Convite por código/link entra direto.
+   Público aparece no Explorar; fechado só por convite.
+   Nada de e-mail de outro motorista no grupo: só uid, nome
+   de exibição e papel. Comparação geral, ranking público,
+   linha e pizza com cores originais ficam como estavam.
+   ===================================================== */
 
+// GRUPOS: estado leve para selo no botão Grupo e aviso na
+// Home, sem reler o Firebase a cada redesenho.
+let estadoGrupoGRUPOS = {
+  grupoId: "",
+  grupoNome: "",
+  papel: "",
+  solicitacoesPendentes: 0,
+  aguardandoGrupoNome: "",
+  conviteCodigo: "",
+  conviteGrupoNome: ""
+};
+let grupoAtualGRUPOS = null;
+let carregandoGrupoGRUPOS = false;
+
+// GRUPOS: código aceita com/sem hífen, maiúscula/minúscula
+// e espaço sobrando. Formato válido: MMS-XXXXX.
+function normalizarCodigoGrupoGRUPOS(codigo) {
+  const limpo = String(codigo || "")
+    .trim().toUpperCase().replace(/[\s-]/g, "");
+  const corpo = limpo.startsWith("MMS") ? limpo.slice(3) : limpo;
+  if (!/^[A-Z0-9]{5}$/.test(corpo)) return "";
+  return "MMS-" + corpo;
+}
+
+function gerarCodigoGrupo() {
+  const caracteres = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let codigo = "MMS-";
   for (let i = 0; i < 5; i++) {
     codigo += caracteres.charAt(
       Math.floor(Math.random() * caracteres.length)
     );
   }
-
   return codigo;
 }
-async function criarGrupo() {
-  if (!usuarioAtual) {
-    alert("Faça login primeiro");
-    return;
-  }
 
-  let nome = document
-    .getElementById("novoGrupo")
-    .value
-    .trim();
-
-  if (!nome) {
-    alert("Digite o nome do grupo");
-    return;
-  }
-  let codigoConvite = gerarCodigoGrupo();
-
-  try {
-    let grupoRef = await addDoc(
-      collection(db, "grupos"),
-      
-       {
-  nome,
-  codigoConvite,
-  privado: true,
-  donoUid: usuarioAtual.uid,
-        donoEmail: usuarioAtual.email,
-        criadoEm: serverTimestamp(),
-        membros: [
-          {
-            uid: usuarioAtual.uid,
-            email: usuarioAtual.email,
-            papel: "dono"
-          }
-        ]
-      }
-    );
-
-    await updateDoc(
-      doc(db, "usuarios", usuarioAtual.uid),
-   {
-  grupoId: grupoRef.id,
-  grupoNome: nome,
-  papelGrupo: "dono",
-  codigoConviteGrupo: codigoConvite
+// GRUPOS: busca sem acento e sem diferenciar caixa.
+function normalizarTextoBuscaGRUPOS(texto) {
+  return String(texto || "")
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().trim();
 }
-    );
 
-    dadosUsuario.grupoId = grupoRef.id;
-    dadosUsuario.grupoNome = nome;
-    dadosUsuario.papelGrupo = "dono";
-
-    carregarGrupo();
-
-    alert("👥 Grupo criado com sucesso!");
-  } catch (erro) {
-    console.error(erro);
-    alert("Erro ao criar grupo");
-  }
+// GRUPOS item 9: todo texto de usuário escapado na tela.
+function escaparHtmlGRUPOS(texto) {
+  return String(texto ?? "")
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;").replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
-async function buscarGrupo() {
 
- let campoBusca =
-  document.getElementById("buscarGrupoNome") ||
-  document.getElementById("codigoGrupo");
-
-let nome = campoBusca.value.trim();
-
-  if (!nome) {
-    alert("Digite o nome do grupo");
-    return;
+function nomeExibicaoGRUPOS() {
+  if (dadosUsuario && dadosUsuario.nomeExibicao) {
+    return String(dadosUsuario.nomeExibicao).slice(0, 60);
   }
+  if (usuarioAtual && usuarioAtual.email) {
+    return usuarioAtual.email.split("@")[0].slice(0, 60);
+  }
+  return "Motorista";
+}
 
-  let resultado =
-    document.getElementById(
-      "resultadoBuscaGrupo"
-    );
+// GRUPOS item 8: membro/solicitante guardado só com uid,
+// nome e papel. E-mail antigo é descartado aqui; o nome vem
+// do cadastro conhecido ou vira "Motorista", nunca o e-mail.
+function limparPessoaGrupoGRUPOS(pessoa, nomesPorUid, papelPadrao) {
+  if (!pessoa || !pessoa.uid) return null;
+  const uid = String(pessoa.uid);
+  const nome = String(
+    pessoa.nome ||
+    (nomesPorUid && nomesPorUid[uid]) ||
+    "Motorista"
+  ).slice(0, 60);
+  const papel = pessoa.papel === "dono" ? "dono" : (papelPadrao || "membro");
+  return { uid, nome, papel };
+}
 
-  try {
-
-    let snapshot =
-      await getDocs(
-        collection(db, "grupos")
-      );
-
-    let grupoEncontrado = null;
-    let grupoId = null;
-
-    snapshot.forEach(docSnap => {
-
-      let grupo = docSnap.data();
-
-      if (
-        grupo.nome &&
-        grupo.nome.toLowerCase() ===
-        nome.toLowerCase()
-      ) {
-        grupoEncontrado = grupo;
-        grupoId = docSnap.id;
-      }
-
+// GRUPOS itens 2, 8 e 11: documento do grupo sempre
+// completo (solicitacoes nasce []), sem e-mails, com listas
+// de uids para as regras e público/fechado de verdade.
+// Grupo antigo (sem campo publico) era explorável, então
+// nasce público na migração; o dono pode fechar depois.
+function normalizarGrupoGRUPOS(grupo, nomesPorUid) {
+  const origem = grupo && typeof grupo === "object" ? grupo : {};
+  const vistos = new Set();
+  const membros = [];
+  for (const bruto of Array.isArray(origem.membros) ? origem.membros : []) {
+    const membro = limparPessoaGrupoGRUPOS(bruto, nomesPorUid, "membro");
+    if (!membro || vistos.has(membro.uid)) continue;
+    vistos.add(membro.uid);
+    membros.push(membro);
+  }
+  const donoUid = String(origem.donoUid || "");
+  if (donoUid && !vistos.has(donoUid)) {
+    membros.unshift({
+      uid: donoUid,
+      nome: String(
+        origem.donoNome ||
+        (nomesPorUid && nomesPorUid[donoUid]) ||
+        "Motorista"
+      ).slice(0, 60),
+      papel: "dono"
     });
+    vistos.add(donoUid);
+  }
+  for (const membro of membros) {
+    membro.papel = membro.uid === donoUid ? "dono" : "membro";
+  }
+  const solicitacoes = [];
+  const solicitantes = new Set();
+  for (const bruto of Array.isArray(origem.solicitacoes) ? origem.solicitacoes : []) {
+    if (!bruto || !bruto.uid) continue;
+    const uid = String(bruto.uid);
+    if (vistos.has(uid) || solicitantes.has(uid)) continue;
+    solicitantes.add(uid);
+    solicitacoes.push({
+      uid,
+      nome: String(
+        bruto.nome ||
+        (nomesPorUid && nomesPorUid[uid]) ||
+        "Motorista"
+      ).slice(0, 60),
+      status: "pendente",
+      criadoEm: bruto.criadoEm || null
+    });
+  }
+  const publico = typeof origem.publico === "boolean"
+    ? origem.publico
+    : true;
+  const normalizado = {
+    nome: String(origem.nome || "Grupo MMS").slice(0, 60),
+    cidade: String(origem.cidade || "").slice(0, 60),
+    publico,
+    privado: !publico,
+    codigoConvite: normalizarCodigoGrupoGRUPOS(origem.codigoConvite) ||
+      String(origem.codigoConvite || ""),
+    donoUid,
+    donoNome: String(
+      origem.donoNome ||
+      (nomesPorUid && nomesPorUid[donoUid]) ||
+      (membros.find(m => m.uid === donoUid) || {}).nome ||
+      "Motorista"
+    ).slice(0, 60),
+    membros,
+    membrosUids: membros.map(m => m.uid),
+    solicitacoes,
+    solicitacoesUids: solicitacoes.map(s => s.uid),
+    desafioSemana: origem.desafioSemana || null,
+    historicoDesafios: Array.isArray(origem.historicoDesafios)
+      ? origem.historicoDesafios.slice(-12)
+      : []
+  };
+  // GRUPOS: textos antigos do desafio sobrevivem até o dono
+  // salvar o desafio novo; nada some sem ele mandar.
+  if (origem.desafioTitulo) {
+    normalizado.desafioTitulo = String(origem.desafioTitulo).slice(0, 120);
+  }
+  if (origem.campeonatoDescricao) {
+    normalizado.campeonatoDescricao =
+      String(origem.campeonatoDescricao).slice(0, 200);
+  }
+  if (origem.premiacao) {
+    normalizado.premiacao = String(origem.premiacao).slice(0, 120);
+  }
+  if (origem.ultimoConviteUsado) {
+    normalizado.ultimoConviteUsado = String(origem.ultimoConviteUsado);
+  }
+  return normalizado;
+}
 
-    if (!grupoEncontrado) {
+// GRUPOS item 17: cartão público mínimo do Explorar. Só
+// grupo público tem cartão; fechado não aparece.
+function cartaoPublicoGrupoGRUPOS(grupoId, grupo) {
+  const g = normalizarGrupoGRUPOS(grupo);
+  if (!g.publico) return null;
+  return {
+    grupoId: String(grupoId || ""),
+    nome: g.nome,
+    cidade: g.cidade,
+    donoUid: g.donoUid,
+    donoNome: g.donoNome,
+    quantidadeMembros: g.membros.length,
+    publico: true
+  };
+}
 
-      resultado.innerHTML = `
-        <p>❌ Grupo não encontrado</p>
-      `;
+// GRUPOS itens 12 e 17: Explorar só público, busca por
+// nome/cidade parcial sem acento. Grupo próprio sai da
+// lista; quem já tem grupo vê aviso em vez de solicitar.
+function filtrarExplorarGRUPOS(cartoes, busca, grupoIdProprio) {
+  const termo = normalizarTextoBuscaGRUPOS(busca);
+  return (Array.isArray(cartoes) ? cartoes : [])
+    .filter(cartao => cartao && cartao.publico !== false)
+    .filter(cartao => String(cartao.grupoId || "") !== String(grupoIdProprio || ""))
+    .filter(cartao => {
+      if (!termo) return true;
+      return normalizarTextoBuscaGRUPOS(
+        (cartao.nome || "") + " " + (cartao.cidade || "")
+      ).includes(termo);
+    })
+    .sort((a, b) =>
+      normalizarTextoBuscaGRUPOS(a.nome)
+        .localeCompare(normalizarTextoBuscaGRUPOS(b.nome))
+    );
+}
 
+// GRUPOS: transições puras (testáveis sem Firebase). Cada
+// uma devolve { ok, erro, grupo } sem tocar no original.
+function clonarGrupoGRUPOS(grupo) {
+  return normalizarGrupoGRUPOS(
+    JSON.parse(JSON.stringify(grupo || {}))
+  );
+}
+
+function aplicarSolicitacaoGRUPOS(grupo, solicitante, jaTemGrupo) {
+  const g = clonarGrupoGRUPOS(grupo);
+  if (!solicitante || !solicitante.uid) {
+    return { ok: false, erro: "Faça login primeiro.", grupo: g };
+  }
+  if (jaTemGrupo) {
+    return {
+      ok: false,
+      erro: "Você já está em um grupo. Para trocar, saia dele primeiro.",
+      grupo: g
+    };
+  }
+  if (!g.publico) {
+    return {
+      ok: false,
+      erro: "Este grupo é fechado. Entre com o código de convite.",
+      grupo: g
+    };
+  }
+  if (g.membrosUids.includes(String(solicitante.uid))) {
+    return { ok: false, erro: "Você já participa deste grupo.", grupo: g };
+  }
+  if (g.solicitacoesUids.includes(String(solicitante.uid))) {
+    return { ok: false, erro: "Você já solicitou entrada.", grupo: g };
+  }
+  g.solicitacoes.push({
+    uid: String(solicitante.uid),
+    nome: String(solicitante.nome || "Motorista").slice(0, 60),
+    status: "pendente",
+    criadoEm: solicitante.criadoEm || null
+  });
+  g.solicitacoesUids = g.solicitacoes.map(s => s.uid);
+  return { ok: true, erro: "", grupo: g };
+}
+
+function aplicarAceiteGRUPOS(grupo, uidSolicitante) {
+  const g = clonarGrupoGRUPOS(grupo);
+  const uid = String(uidSolicitante || "");
+  const solicitacao = g.solicitacoes.find(s => s.uid === uid);
+  if (!solicitacao) {
+    return { ok: false, erro: "Solicitação não encontrada.", grupo: g };
+  }
+  if (!g.membrosUids.includes(uid)) {
+    g.membros.push({ uid, nome: solicitacao.nome, papel: "membro" });
+    g.membrosUids = g.membros.map(m => m.uid);
+  }
+  g.solicitacoes = g.solicitacoes.filter(s => s.uid !== uid);
+  g.solicitacoesUids = g.solicitacoes.map(s => s.uid);
+  return { ok: true, erro: "", grupo: g };
+}
+
+function aplicarRecusaGRUPOS(grupo, uidSolicitante) {
+  const g = clonarGrupoGRUPOS(grupo);
+  const uid = String(uidSolicitante || "");
+  if (!g.solicitacoesUids.includes(uid)) {
+    return { ok: false, erro: "Solicitação não encontrada.", grupo: g };
+  }
+  g.solicitacoes = g.solicitacoes.filter(s => s.uid !== uid);
+  g.solicitacoesUids = g.solicitacoes.map(s => s.uid);
+  return { ok: true, erro: "", grupo: g };
+}
+
+function aplicarCancelamentoGRUPOS(grupo, uid) {
+  return aplicarRecusaGRUPOS(grupo, uid);
+}
+
+// GRUPOS item 12: quem tem o código foi convidado e entra
+// direto, respeitando um grupo por vez.
+function aplicarEntradaConviteGRUPOS(grupo, pessoa, codigo, jaTemGrupo) {
+  const g = clonarGrupoGRUPOS(grupo);
+  if (!pessoa || !pessoa.uid) {
+    return { ok: false, erro: "Faça login primeiro.", grupo: g };
+  }
+  if (jaTemGrupo) {
+    return {
+      ok: false,
+      erro: "Você já está em um grupo. Para trocar, saia dele primeiro.",
+      grupo: g
+    };
+  }
+  if (
+    !normalizarCodigoGrupoGRUPOS(codigo) ||
+    normalizarCodigoGrupoGRUPOS(codigo) !==
+      normalizarCodigoGrupoGRUPOS(g.codigoConvite)
+  ) {
+    return { ok: false, erro: "Código de convite inválido.", grupo: g };
+  }
+  if (g.membrosUids.includes(String(pessoa.uid))) {
+    return { ok: false, erro: "Você já participa deste grupo.", grupo: g };
+  }
+  g.membros.push({
+    uid: String(pessoa.uid),
+    nome: String(pessoa.nome || "Motorista").slice(0, 60),
+    papel: "membro"
+  });
+  g.membrosUids = g.membros.map(m => m.uid);
+  g.solicitacoes = g.solicitacoes.filter(
+    s => s.uid !== String(pessoa.uid)
+  );
+  g.solicitacoesUids = g.solicitacoes.map(s => s.uid);
+  g.ultimoConviteUsado = normalizarCodigoGrupoGRUPOS(codigo);
+  return { ok: true, erro: "", grupo: g };
+}
+
+function aplicarSaidaGRUPOS(grupo, uid) {
+  const g = clonarGrupoGRUPOS(grupo);
+  const id = String(uid || "");
+  if (!g.membrosUids.includes(id)) {
+    return { ok: false, erro: "Você não está neste grupo.", grupo: g };
+  }
+  if (g.donoUid === id && g.membros.length > 1) {
+    return {
+      ok: false,
+      erro: "Você é o dono. Passe a liderança ou remova os membros antes de sair.",
+      grupo: g
+    };
+  }
+  g.membros = g.membros.filter(m => m.uid !== id);
+  g.membrosUids = g.membros.map(m => m.uid);
+  return { ok: true, erro: "", grupo: g, apagarGrupo: g.membros.length === 0 };
+}
+
+function aplicarRemocaoGRUPOS(grupo, uidAlvo, uidDono) {
+  const g = clonarGrupoGRUPOS(grupo);
+  if (g.donoUid !== String(uidDono || "")) {
+    return { ok: false, erro: "Só o dono pode remover membro.", grupo: g };
+  }
+  if (String(uidAlvo || "") === g.donoUid) {
+    return { ok: false, erro: "O dono não se remove. Passe a liderança antes.", grupo: g };
+  }
+  if (!g.membrosUids.includes(String(uidAlvo || ""))) {
+    return { ok: false, erro: "Membro não encontrado.", grupo: g };
+  }
+  g.membros = g.membros.filter(m => m.uid !== String(uidAlvo));
+  g.membrosUids = g.membros.map(m => m.uid);
+  return { ok: true, erro: "", grupo: g };
+}
+
+function aplicarTransferenciaGRUPOS(grupo, uidNovoDono, uidDonoAtual) {
+  const g = clonarGrupoGRUPOS(grupo);
+  if (g.donoUid !== String(uidDonoAtual || "")) {
+    return { ok: false, erro: "Só o dono pode passar a liderança.", grupo: g };
+  }
+  const novo = g.membros.find(m => m.uid === String(uidNovoDono || ""));
+  if (!novo) {
+    return { ok: false, erro: "Novo dono precisa ser membro do grupo.", grupo: g };
+  }
+  g.donoUid = novo.uid;
+  g.donoNome = novo.nome;
+  for (const membro of g.membros) {
+    membro.papel = membro.uid === g.donoUid ? "dono" : "membro";
+  }
+  return { ok: true, erro: "", grupo: g };
+}
+
+// GRUPOS item 16: ranking da semana da turma, com quem
+// ainda não lançou aparecendo zerado (nunca some da lista).
+function rankingGrupoGRUPOS(docsPublicos, membros, chaveSemana, uidProprio) {
+  const porUid = {};
+  for (const docPublico of Array.isArray(docsPublicos) ? docsPublicos : []) {
+    if (!docPublico) continue;
+    const uid = String(docPublico.uid || docPublico.id || "");
+    if (uid) porUid[uid] = docPublico;
+  }
+  const lista = (Array.isArray(membros) ? membros : [])
+    .filter(membro => membro && membro.uid)
+    .map(membro => {
+      const docPublico = porUid[String(membro.uid)];
+      const semana = docPublico
+        ? (docPublico.semanas || {})[chaveSemana]
+        : null;
+      return {
+        uid: String(membro.uid),
+        nome: (docPublico && docPublico.nomeExibicao) ||
+          membro.nome || "Motorista",
+        papel: membro.papel || "membro",
+        valor: semana ? numeroSeguro(semana.total) : 0,
+        corridas: semana
+          ? Math.max(0, Math.round(numeroSeguro(semana.corridas)))
+          : 0,
+        meta: docPublico ? numeroSeguro(docPublico.metaSemanal) : 0,
+        lancou: Boolean(semana && numeroSeguro(semana.total) > 0),
+        souEu: String(membro.uid) === String(uidProprio || "")
+      };
+    });
+  lista.sort((a, b) =>
+    b.valor - a.valor || b.corridas - a.corridas ||
+    a.nome.localeCompare(b.nome)
+  );
+  const primeiro = lista.length ? lista[0].valor : 0;
+  lista.forEach((item, indice) => {
+    item.posicao = indice + 1;
+    item.faltaParaPrimeiro = item.posicao === 1
+      ? 0
+      : Math.max(0, primeiro - item.valor);
+  });
+  return lista;
+}
+
+function semanaAnteriorGRUPOS(chaveSemana) {
+  const data = new Date(String(chaveSemana || "") + "T00:00:00");
+  if (isNaN(data.getTime())) return "";
+  data.setDate(data.getDate() - 7);
+  return chaveDataLocal(data);
+}
+
+// GRUPOS itens 19 e 20: modelos de desafio usando só o que
+// o ranking público já tem (total, corridas e meta).
+const MODELOS_DESAFIO_GRUPOS = {
+  maiorTotal: "Maior total da semana",
+  maisCorridas: "Mais corridas na semana",
+  metaValor: "Bater a meta de valor",
+  metaPropria: "Todos baterem a própria meta"
+};
+
+function pontuacaoDesafioGRUPOS(modelo, item, meta) {
+  if (modelo === "maisCorridas") return numeroSeguro(item.corridas);
+  if (modelo === "metaValor") {
+    return meta > 0 ? Math.min(100, (numeroSeguro(item.valor) / meta) * 100) : 0;
+  }
+  if (modelo === "metaPropria") {
+    return item.meta > 0
+      ? Math.min(100, (numeroSeguro(item.valor) / item.meta) * 100)
+      : 0;
+  }
+  return numeroSeguro(item.valor);
+}
+
+function progressoDesafioGRUPOS(desafio, ranking) {
+  if (!desafio || !MODELOS_DESAFIO_GRUPOS[desafio.modelo]) return null;
+  const meta = Math.max(0, numeroSeguro(desafio.meta));
+  const lista = (Array.isArray(ranking) ? ranking : []).map(item => ({
+    ...item,
+    pontuacao: pontuacaoDesafioGRUPOS(desafio.modelo, item, meta),
+    bateuMeta: desafio.modelo === "metaValor"
+      ? meta > 0 && numeroSeguro(item.valor) >= meta
+      : desafio.modelo === "metaPropria"
+        ? item.meta > 0 && numeroSeguro(item.valor) >= item.meta
+        : false
+  }));
+  lista.sort((a, b) =>
+    b.pontuacao - a.pontuacao || b.valor - a.valor ||
+    a.nome.localeCompare(b.nome)
+  );
+  lista.forEach((item, indice) => { item.posicaoDesafio = indice + 1; });
+  return {
+    modelo: desafio.modelo,
+    rotulo: MODELOS_DESAFIO_GRUPOS[desafio.modelo],
+    meta,
+    premio: String(desafio.premio || "").slice(0, 120),
+    semana: String(desafio.semana || ""),
+    lista,
+    lider: lista.length && lista[0].pontuacao > 0 ? lista[0] : null
+  };
+}
+
+// GRUPOS item 20: campeão de uma semana fechada. Empate é
+// empate (lista todos), semana sem lançamento não inventa
+// campeão.
+function campeaoSemanaGRUPOS(desafio, ranking) {
+  const progresso = progressoDesafioGRUPOS(desafio, ranking);
+  if (!progresso || !progresso.lista.length) {
+    return { campeoes: [], empate: false, semLancamento: true };
+  }
+  const melhor = progresso.lista[0].pontuacao;
+  if (!(melhor > 0)) {
+    return { campeoes: [], empate: false, semLancamento: true };
+  }
+  const campeoes = progresso.lista.filter(
+    item => item.pontuacao === melhor
+  );
+  return {
+    campeoes,
+    empate: campeoes.length > 1,
+    semLancamento: false,
+    modelo: progresso.modelo,
+    premio: progresso.premio,
+    semana: progresso.semana
+  };
+}
+
+// GRUPOS item 13: mensagem pronta do WhatsApp com link que
+// já leva o código.
+function mensagemConviteGRUPOS(grupo, linkBase) {
+  const g = normalizarGrupoGRUPOS(grupo);
+  const base = String(linkBase || "").split("?")[0];
+  const link = base + "?grupo=" + encodeURIComponent(g.codigoConvite);
+  return {
+    link,
+    mensagem:
+      "🏆 Entra para o nosso grupo no MMS!\n\n" +
+      "🚗 Grupo: " + g.nome + "\n" +
+      "🔑 Código: " + g.codigoConvite + "\n\n" +
+      "Abre o link, faz login e toca em Entrar no grupo:\n" +
+      link + "\n\n" +
+      "Aqui a gente acompanha ranking da semana, desafio da turma " +
+      "e quanto sobrou de verdade. Te espero no ranking! 🔥"
+  };
+}
+
+// GRUPOS item 22: aviso curto dentro do app, sem alerta do
+// navegador para sucesso. Confirmação só no destrutivo.
+let temporizadorAvisoGrupoGRUPOS = null;
+function mostrarAvisoGrupoGRUPOS(mensagem) {
+  const caixa = document.getElementById("avisoGrupo");
+  if (!caixa) { alert(mensagem); return; }
+  caixa.textContent = mensagem;
+  caixa.style.display = "block";
+  clearTimeout(temporizadorAvisoGrupoGRUPOS);
+  temporizadorAvisoGrupoGRUPOS = setTimeout(() => {
+    caixa.style.display = "none";
+  }, 5000);
+}
+
+function atualizarSeloGrupoGRUPOS() {
+  const selo = document.getElementById("seloSolicitacoesGrupo");
+  if (selo) {
+    const total = estadoGrupoGRUPOS.solicitacoesPendentes;
+    selo.textContent = total > 0 ? String(total) : "";
+    selo.style.display = total > 0 ? "inline-flex" : "none";
+  }
+  if (typeof atualizarAvisosHome === "function") {
+    atualizarAvisosHome();
+  }
+}
+
+function abrirGrupoHomeGRUPOS() {
+  abrirTela("grupoTela");
+}
+
+// GRUPOS: grava o cartão público e o convite (coleções
+// mínimas). Falha aqui não derruba o grupo: pode ser regra
+// nova ainda não publicada; tenta de novo ao abrir.
+async function sincronizarCartaoEConviteGRUPOS(grupoId, grupo) {
+  const g = normalizarGrupoGRUPOS(grupo);
+  try {
+    const cartao = cartaoPublicoGrupoGRUPOS(grupoId, g);
+    if (cartao) {
+      await setDoc(doc(db, "gruposPublicos", grupoId), {
+        ...cartao,
+        atualizadoEm: serverTimestamp()
+      });
+    } else {
+      await deleteDoc(doc(db, "gruposPublicos", grupoId))
+        .catch(() => {});
+    }
+  } catch (erro) {
+    console.warn("GRUPOS: cartão público não gravou:", erro);
+  }
+  try {
+    if (g.codigoConvite) {
+      await setDoc(doc(db, "convitesGrupo", g.codigoConvite), {
+        codigo: g.codigoConvite,
+        grupoId: String(grupoId),
+        nome: g.nome,
+        cidade: g.cidade,
+        donoUid: g.donoUid,
+        donoNome: g.donoNome,
+        publico: g.publico,
+        atualizadoEm: serverTimestamp()
+      });
+    }
+  } catch (erro) {
+    console.warn("GRUPOS: convite não gravou:", erro);
+  }
+}
+
+async function atualizarFichaGrupoGRUPOS(campos) {
+  if (!usuarioAtual) return;
+  await updateDoc(doc(db, "usuarios", usuarioAtual.uid), campos);
+  Object.assign(dadosUsuario, campos);
+}
+
+// GRUPOS item 1: reconcilia ficha e grupo ao abrir o app.
+// Membro aceito pelo dono entra sozinho; recusado fica
+// sabendo; removido sai da ficha; grupo apagado limpa.
+let reconciliandoGrupoGRUPOS = false;
+async function reconciliarGrupoGRUPOS() {
+  if (!usuarioAtual || !dadosUsuario || reconciliandoGrupoGRUPOS) return;
+  reconciliandoGrupoGRUPOS = true;
+  try {
+    await reconciliarGrupoInternoGRUPOS();
+  } finally {
+    reconciliandoGrupoGRUPOS = false;
+  }
+}
+
+async function reconciliarGrupoInternoGRUPOS() {
+  if (!usuarioAtual || !dadosUsuario) return;
+  const uid = usuarioAtual.uid;
+  try {
+    // Convite vindo do link sobrevive ao login.
+    const codigoLink = normalizarCodigoGrupoGRUPOS(
+      new URLSearchParams(window.location.search).get("grupo") ||
+      localStorage.getItem("mmsConviteGrupo") || ""
+    );
+    if (codigoLink) {
+      localStorage.setItem("mmsConviteGrupo", codigoLink);
+      estadoGrupoGRUPOS.conviteCodigo = codigoLink;
+    }
+
+    let grupoId = dadosUsuario.grupoId || "";
+    let grupo = null;
+
+    if (grupoId) {
+      const snap = await getDoc(doc(db, "grupos", grupoId));
+      if (snap.exists()) grupo = normalizarGrupoGRUPOS(snap.data());
+    }
+    // Aceito enquanto estava fora, ou membro fantasma antigo:
+    // procura grupo onde ele já é membro.
+    if (!grupo || !grupo.membrosUids.includes(uid)) {
+      try {
+        const achados = await getDocs(query(
+          collection(db, "grupos"),
+          where("membrosUids", "array-contains", uid)
+        ));
+        let achado = null;
+        achados.forEach(docSnap => {
+          if (!achado) {
+            achado = {
+              id: docSnap.id,
+              grupo: normalizarGrupoGRUPOS(docSnap.data())
+            };
+          }
+        });
+        if (achado) {
+          grupoId = achado.id;
+          grupo = achado.grupo;
+        } else if (grupo) {
+          grupo = null;
+          grupoId = "";
+        }
+      } catch (erroBusca) {
+        // Regra antiga sem membrosUids: mantém a ficha como está.
+        console.warn("GRUPOS: busca de membro não rodou:", erroBusca);
+      }
+    }
+
+    if (grupo && grupo.membrosUids.includes(uid)) {
+      const papel = grupo.donoUid === uid ? "dono" : "membro";
+      const entrouAgora = dadosUsuario.grupoId !== grupoId;
+      if (
+        entrouAgora ||
+        dadosUsuario.grupoNome !== grupo.nome ||
+        dadosUsuario.papelGrupo !== papel ||
+        dadosUsuario.grupoSolicitacaoId
+      ) {
+        await atualizarFichaGrupoGRUPOS({
+          grupoId,
+          grupoNome: grupo.nome,
+          papelGrupo: papel,
+          codigoConviteGrupo: grupo.codigoConvite || "",
+          grupoSolicitacaoId: "",
+          grupoSolicitacaoNome: ""
+        });
+      }
+      grupoAtualGRUPOS = { id: grupoId, ...grupo };
+      estadoGrupoGRUPOS = {
+        ...estadoGrupoGRUPOS,
+        grupoId,
+        grupoNome: grupo.nome,
+        papel,
+        solicitacoesPendentes: papel === "dono"
+          ? grupo.solicitacoes.length
+          : 0,
+        aguardandoGrupoNome: ""
+      };
+      if (entrouAgora) {
+        mostrarAvisoGrupoGRUPOS(
+          "🎉 Você entrou no grupo " + grupo.nome + "!"
+        );
+      }
+      // Dono mantém cartão/convite em dia ao abrir.
+      if (papel === "dono") {
+        sincronizarCartaoEConviteGRUPOS(grupoId, grupo);
+      }
+      sincronizarRankingPublicoSEG(true);
+      atualizarSeloGrupoGRUPOS();
       return;
     }
 
-    let jaParticipa =
-  dadosUsuario &&
-  dadosUsuario.grupoId === grupoId;
-
-resultado.innerHTML = `
-  <div class="card">
-    <h3>👥 ${grupoEncontrado.nome}</h3>
-
-    <p>
-      Dono:
-      ${grupoEncontrado.donoEmail}
-    </p>
-
-    ${
-      jaParticipa
-        ? `
-          <p>
-            ✅ Você já participa deste grupo.
-          </p>
-        `
-        : `
-          <button
-            onclick="solicitarEntradaGrupo('${grupoId}')"
-          >
-            📨 Solicitar Entrada
-          </button>
-        `
+    // Sem grupo de verdade: limpa ficha velha se houver.
+    if (dadosUsuario.grupoId) {
+      await atualizarFichaGrupoGRUPOS({
+        grupoId: "",
+        grupoNome: "",
+        papelGrupo: "",
+        codigoConviteGrupo: ""
+      });
+      sincronizarRankingPublicoSEG(true);
     }
-  </div>
-`;
+    grupoAtualGRUPOS = null;
+    estadoGrupoGRUPOS.grupoId = "";
+    estadoGrupoGRUPOS.grupoNome = "";
+    estadoGrupoGRUPOS.papel = "";
+    estadoGrupoGRUPOS.solicitacoesPendentes = 0;
 
+    // GRUPOS item 14: solicitação pendente ou recusada.
+    const solicitacaoId = dadosUsuario.grupoSolicitacaoId || "";
+    if (solicitacaoId) {
+      const snap = await getDoc(doc(db, "grupos", solicitacaoId))
+        .catch(() => null);
+      if (snap && snap.exists()) {
+        const grupoPedido = normalizarGrupoGRUPOS(snap.data());
+        if (grupoPedido.solicitacoesUids.includes(uid)) {
+          estadoGrupoGRUPOS.aguardandoGrupoNome = grupoPedido.nome;
+          atualizarSeloGrupoGRUPOS();
+          return;
+        }
+      }
+      // Sumiu da fila sem virar membro: foi recusado (ou o
+      // grupo acabou). Avisa uma vez e libera para outro.
+      const nomePedido = dadosUsuario.grupoSolicitacaoNome || "grupo";
+      await atualizarFichaGrupoGRUPOS({
+        grupoSolicitacaoId: "",
+        grupoSolicitacaoNome: ""
+      });
+      estadoGrupoGRUPOS.aguardandoGrupoNome = "";
+      mostrarAvisoGrupoGRUPOS(
+        "Sua solicitação para o grupo " + nomePedido +
+        " não foi aceita. Você pode pedir outro grupo ou entrar com código."
+      );
+    }
+    atualizarSeloGrupoGRUPOS();
   } catch (erro) {
-
-    console.error(erro);
-
-    resultado.innerHTML = `
-      <p>Erro ao buscar grupo</p>
-    `;
+    console.warn("GRUPOS: reconciliação não rodou:", erro);
   }
+}
+
+// GRUPOS item 8: migração pelo admin, uma vez por abertura.
+// Tira e-mails antigos, completa campos, cria cartão e
+// convite de todos os grupos. Não apaga grupo nem membro.
+let migracaoGruposTentadaGRUPOS = false;
+async function migrarGruposAdminGRUPOS() {
+  if (migracaoGruposTentadaGRUPOS || !usuarioEhAdmin()) return;
+  migracaoGruposTentadaGRUPOS = true;
+  try {
+    const [gruposSnap, usuariosSnap] = await Promise.all([
+      getDocs(collection(db, "grupos")),
+      getDocs(collection(db, "usuarios"))
+    ]);
+    const nomesPorUid = {};
+    usuariosSnap.forEach(docSnap => {
+      const dados = docSnap.data();
+      if (dados && dados.nomeExibicao) {
+        nomesPorUid[docSnap.id] = dados.nomeExibicao;
+      }
+    });
+    let migrados = 0;
+    const trabalhos = [];
+    gruposSnap.forEach(docSnap => {
+      trabalhos.push((async () => {
+        const bruto = docSnap.data();
+        const limpo = normalizarGrupoGRUPOS(bruto, nomesPorUid);
+        if (!limpo.codigoConvite) {
+          limpo.codigoConvite = gerarCodigoGrupo();
+        }
+        const precisa =
+          bruto.donoEmail !== undefined ||
+          !Array.isArray(bruto.membrosUids) ||
+          !Array.isArray(bruto.solicitacoes) ||
+          typeof bruto.publico !== "boolean" ||
+          (bruto.membros || []).some(m => m && m.email) ||
+          (bruto.solicitacoes || []).some(s => s && s.email);
+        if (precisa) {
+          await setDoc(doc(db, "grupos", docSnap.id), {
+            ...limpo,
+            criadoEm: bruto.criadoEm || serverTimestamp()
+          });
+          migrados++;
+        }
+        await sincronizarCartaoEConviteGRUPOS(docSnap.id, limpo);
+      })().catch(erro =>
+        console.warn("GRUPOS: migração de um grupo falhou:", erro)
+      ));
+    });
+    await Promise.all(trabalhos);
+    if (migrados) {
+      console.log("GRUPOS: grupos migrados sem e-mail:", migrados);
+    }
+  } catch (erro) {
+    console.warn("GRUPOS: migração de grupos não rodou:", erro);
+  }
+}
+
+async function codigoGrupoLivreGRUPOS(codigo) {
+  try {
+    const snap = await getDoc(doc(db, "convitesGrupo", codigo));
+    return !snap.exists();
+  } catch (erro) {
+    return true;
+  }
+}
+
+async function criarGrupo() {
+  if (!usuarioAtual || !dadosUsuario) {
+    alert("Faça login primeiro");
+    return;
+  }
+  if (dadosUsuario.grupoId) {
+    mostrarAvisoGrupoGRUPOS(
+      "Você já está no grupo " + (dadosUsuario.grupoNome || "") +
+      ". Para criar outro, saia dele primeiro."
+    );
+    return;
+  }
+  const nome = (document.getElementById("novoGrupo")?.value || "")
+    .trim().slice(0, 60);
+  const cidade = (document.getElementById("cidadeNovoGrupo")?.value || "")
+    .trim().slice(0, 60);
+  const publico =
+    (document.getElementById("publicoNovoGrupo")?.value || "fechado") ===
+    "publico";
+  if (!nome) {
+    mostrarAvisoGrupoGRUPOS("Digite o nome do grupo.");
+    return;
+  }
+  try {
+    let codigoConvite = gerarCodigoGrupo();
+    for (let tentativa = 0; tentativa < 5; tentativa++) {
+      if (await codigoGrupoLivreGRUPOS(codigoConvite)) break;
+      codigoConvite = gerarCodigoGrupo();
+    }
+    const grupo = normalizarGrupoGRUPOS({
+      nome,
+      cidade,
+      publico,
+      codigoConvite,
+      donoUid: usuarioAtual.uid,
+      donoNome: nomeExibicaoGRUPOS(),
+      membros: [{
+        uid: usuarioAtual.uid,
+        nome: nomeExibicaoGRUPOS(),
+        papel: "dono"
+      }],
+      solicitacoes: []
+    });
+    const grupoRef = await addDoc(collection(db, "grupos"), {
+      ...grupo,
+      criadoEm: serverTimestamp()
+    });
+    await atualizarFichaGrupoGRUPOS({
+      grupoId: grupoRef.id,
+      grupoNome: nome,
+      papelGrupo: "dono",
+      codigoConviteGrupo: codigoConvite,
+      grupoSolicitacaoId: "",
+      grupoSolicitacaoNome: ""
+    });
+    grupoAtualGRUPOS = { id: grupoRef.id, ...grupo };
+    await sincronizarCartaoEConviteGRUPOS(grupoRef.id, grupo);
+    sincronizarRankingPublicoSEG(true);
+    await carregarGrupo();
+    mostrarAvisoGrupoGRUPOS(
+      "👥 Grupo criado! Código " + codigoConvite +
+      " — toca em Convidar no WhatsApp para chamar a turma."
+    );
+  } catch (erro) {
+    console.error(erro);
+    alert("Erro ao criar grupo. Confira a conexão e tente de novo.");
+  }
+}
+
+// GRUPOS itens 12 e 13: buscar pelo código mostra o grupo
+// e entra direto ao confirmar. Nome exato não é mais chave.
+async function buscarGrupoPorCodigoGRUPOS(codigoBruto) {
+  const codigo = normalizarCodigoGrupoGRUPOS(codigoBruto);
+  if (!codigo) return null;
+  const conviteSnap = await getDoc(doc(db, "convitesGrupo", codigo))
+    .catch(() => null);
+  if (conviteSnap && conviteSnap.exists()) {
+    return { codigo, ...conviteSnap.data() };
+  }
+  // Reserva para grupo antigo ainda sem convite gravado:
+  // procura pelo código no documento do grupo.
+  try {
+    const achados = await getDocs(query(
+      collection(db, "grupos"),
+      where("codigoConvite", "==", codigo)
+    ));
+    let achado = null;
+    achados.forEach(docSnap => {
+      if (!achado) {
+        const g = normalizarGrupoGRUPOS(docSnap.data());
+        achado = {
+          codigo,
+          grupoId: docSnap.id,
+          nome: g.nome,
+          cidade: g.cidade,
+          donoNome: g.donoNome,
+          publico: g.publico
+        };
+      }
+    });
+    return achado;
+  } catch (erro) {
+    return null;
+  }
+}
+
+async function buscarGrupo() {
+  const campo = document.getElementById("codigoGrupo");
+  const resultado = document.getElementById("resultadoBuscaGrupo");
+  const codigo = normalizarCodigoGrupoGRUPOS(campo?.value || "");
+  if (!resultado) return;
+  if (!codigo) {
+    resultado.innerHTML =
+      "<p>Digite o código do convite, tipo MMS-ABC12.</p>";
+    return;
+  }
+  resultado.innerHTML = "<p>Procurando grupo...</p>";
+  const convite = await buscarGrupoPorCodigoGRUPOS(codigo);
+  if (!convite || !convite.grupoId) {
+    resultado.innerHTML =
+      "<p>❌ Código não encontrado. Confira as letras e tente de novo.</p>";
+    return;
+  }
+  const jaParticipo = dadosUsuario &&
+    dadosUsuario.grupoId === convite.grupoId;
+  const jaTemGrupo = Boolean(dadosUsuario && dadosUsuario.grupoId);
+  resultado.innerHTML = `
+    <div class="card grupos-cartao-convite">
+      <h3>👥 ${escaparHtmlGRUPOS(convite.nome || "Grupo MMS")}</h3>
+      <p>Dono: ${escaparHtmlGRUPOS(convite.donoNome || "Motorista")}${
+        convite.cidade
+          ? " • " + escaparHtmlGRUPOS(convite.cidade)
+          : ""
+      }</p>
+      ${
+        jaParticipo
+          ? "<p>✅ Você já participa deste grupo.</p>"
+          : jaTemGrupo
+            ? `<p>Você já está no grupo ${
+                escaparHtmlGRUPOS(dadosUsuario.grupoNome || "")
+              }. Para trocar, saia dele primeiro.</p>`
+            : `<button onclick="entrarComCodigoGrupo('${codigo}')">
+                 🚪 Entrar no grupo
+               </button>`
+      }
+    </div>`;
 }
 
 function entrarGrupo() {
   buscarGrupo();
 }
-
 window.entrarGrupo = entrarGrupo;
-async function solicitarEntradaGrupo(
-  grupoId
-) {
 
-  if (!usuarioAtual) {
+async function entrarComCodigoGrupo(codigoBruto) {
+  if (!usuarioAtual || !dadosUsuario) {
     alert("Faça login primeiro");
     return;
   }
-
+  if (dadosUsuario.grupoId) {
+    mostrarAvisoGrupoGRUPOS(
+      "Você já está em um grupo. Para trocar, saia dele primeiro."
+    );
+    return;
+  }
+  const codigo = normalizarCodigoGrupoGRUPOS(codigoBruto);
+  const convite = await buscarGrupoPorCodigoGRUPOS(codigo);
+  if (!convite || !convite.grupoId) {
+    mostrarAvisoGrupoGRUPOS("Código não encontrado.");
+    return;
+  }
   try {
-
-    let grupoRef =
-      doc(db, "grupos", grupoId);
-
-    let grupoSnap =
-      await getDoc(grupoRef);
-
-    let grupo =
-      grupoSnap.data();
-
-    let solicitacoes =
-      grupo.solicitacoes || [];
-
-    let existe =
-      solicitacoes.some(
-        item =>
-          item.uid === usuarioAtual.uid
+    const grupoRef = doc(db, "grupos", convite.grupoId);
+    let grupoFinal = null;
+    await runTransaction(db, async transacao => {
+      const snap = await transacao.get(grupoRef);
+      if (!snap.exists()) throw new Error("Grupo não encontrado.");
+      const resultado = aplicarEntradaConviteGRUPOS(
+        snap.data(),
+        { uid: usuarioAtual.uid, nome: nomeExibicaoGRUPOS() },
+        codigo,
+        false
       );
-
-    if (existe) {
-      alert(
-        "Você já solicitou entrada."
-      );
-      return;
-    }
-
-   solicitacoes.push({
-  uid: usuarioAtual.uid,
-  email: usuarioAtual.email,
-  status: "pendente",
-  grupoNome: grupo.nome,
-  criadoEm: new Date()
-});
-
-    await updateDoc(
-      grupoRef,
-      {
-        solicitacoes
-      }
+      if (!resultado.ok) throw new Error(resultado.erro);
+      grupoFinal = resultado.grupo;
+      transacao.update(grupoRef, {
+        membros: grupoFinal.membros,
+        membrosUids: grupoFinal.membrosUids,
+        solicitacoes: grupoFinal.solicitacoes,
+        solicitacoesUids: grupoFinal.solicitacoesUids,
+        ultimoConviteUsado: grupoFinal.ultimoConviteUsado
+      });
+    });
+    await atualizarFichaGrupoGRUPOS({
+      grupoId: convite.grupoId,
+      grupoNome: grupoFinal.nome,
+      papelGrupo: "membro",
+      codigoConviteGrupo: grupoFinal.codigoConvite || "",
+      grupoSolicitacaoId: "",
+      grupoSolicitacaoNome: ""
+    });
+    localStorage.removeItem("mmsConviteGrupo");
+    estadoGrupoGRUPOS.conviteCodigo = "";
+    grupoAtualGRUPOS = { id: convite.grupoId, ...grupoFinal };
+    sincronizarRankingPublicoSEG(true);
+    await carregarGrupo();
+    mostrarAvisoGrupoGRUPOS(
+      "🎉 Você entrou no grupo " + grupoFinal.nome + "!"
     );
-
-    alert(
-      "📨 Solicitação enviada!"
-    );
-
   } catch (erro) {
-
     console.error(erro);
+    mostrarAvisoGrupoGRUPOS(
+      erro.message || "Erro ao entrar no grupo."
+    );
+  }
+}
+window.entrarComCodigoGrupo = entrarComCodigoGrupo;
 
-    alert(
-      "Erro ao enviar solicitação"
+function dispensarConviteGrupoGRUPOS() {
+  localStorage.removeItem("mmsConviteGrupo");
+  estadoGrupoGRUPOS.conviteCodigo = "";
+  carregarGrupo();
+}
+window.dispensarConviteGrupoGRUPOS = dispensarConviteGrupoGRUPOS;
+
+async function solicitarEntradaGrupo(grupoId) {
+  if (!usuarioAtual || !dadosUsuario) {
+    alert("Faça login primeiro");
+    return;
+  }
+  if (dadosUsuario.grupoId) {
+    mostrarAvisoGrupoGRUPOS(
+      "Você já está no grupo " + (dadosUsuario.grupoNome || "") +
+      ". Para trocar, saia dele primeiro."
+    );
+    return;
+  }
+  if (dadosUsuario.grupoSolicitacaoId) {
+    mostrarAvisoGrupoGRUPOS(
+      "Você já tem uma solicitação aguardando o dono do grupo " +
+      (dadosUsuario.grupoSolicitacaoNome || "") +
+      ". Cancele ela para pedir outro grupo."
+    );
+    return;
+  }
+  try {
+    const grupoRef = doc(db, "grupos", grupoId);
+    let grupoFinal = null;
+    await runTransaction(db, async transacao => {
+      const snap = await transacao.get(grupoRef);
+      if (!snap.exists()) throw new Error("Grupo não encontrado.");
+      const resultado = aplicarSolicitacaoGRUPOS(
+        snap.data(),
+        {
+          uid: usuarioAtual.uid,
+          nome: nomeExibicaoGRUPOS(),
+          criadoEm: new Date().toISOString()
+        },
+        false
+      );
+      if (!resultado.ok) throw new Error(resultado.erro);
+      grupoFinal = resultado.grupo;
+      transacao.update(grupoRef, {
+        solicitacoes: grupoFinal.solicitacoes,
+        solicitacoesUids: grupoFinal.solicitacoesUids
+      });
+    });
+    await atualizarFichaGrupoGRUPOS({
+      grupoSolicitacaoId: grupoId,
+      grupoSolicitacaoNome: grupoFinal.nome
+    });
+    estadoGrupoGRUPOS.aguardandoGrupoNome = grupoFinal.nome;
+    await carregarGrupo();
+    mostrarAvisoGrupoGRUPOS(
+      "📨 Solicitação enviada para " + grupoFinal.nome +
+      ". Aguardando o dono aceitar."
+    );
+  } catch (erro) {
+    console.error(erro);
+    mostrarAvisoGrupoGRUPOS(
+      erro.message || "Erro ao enviar solicitação."
     );
   }
 }
 
+async function cancelarSolicitacaoGrupo() {
+  const grupoId = dadosUsuario && dadosUsuario.grupoSolicitacaoId;
+  if (!usuarioAtual || !grupoId) return;
+  try {
+    const grupoRef = doc(db, "grupos", grupoId);
+    await runTransaction(db, async transacao => {
+      const snap = await transacao.get(grupoRef);
+      if (!snap.exists()) return;
+      const resultado = aplicarCancelamentoGRUPOS(
+        snap.data(), usuarioAtual.uid
+      );
+      if (resultado.ok) {
+        transacao.update(grupoRef, {
+          solicitacoes: resultado.grupo.solicitacoes,
+          solicitacoesUids: resultado.grupo.solicitacoesUids
+        });
+      }
+    });
+    await atualizarFichaGrupoGRUPOS({
+      grupoSolicitacaoId: "",
+      grupoSolicitacaoNome: ""
+    });
+    estadoGrupoGRUPOS.aguardandoGrupoNome = "";
+    await carregarGrupo();
+    mostrarAvisoGrupoGRUPOS("Solicitação cancelada.");
+  } catch (erro) {
+    console.error(erro);
+    mostrarAvisoGrupoGRUPOS("Erro ao cancelar a solicitação.");
+  }
+}
+window.cancelarSolicitacaoGrupo = cancelarSolicitacaoGrupo;
+
+// GRUPOS itens 14 a 16 e 22: tela pelo estado da pessoa.
+// Com grupo: ranking da turma primeiro, desafio, convite,
+// membros e administração recolhida. Sem grupo: código,
+// explorar e criar. Nenhum botão morto, nenhum "Em breve".
 async function carregarGrupo() {
-  let nomeGrupo =
-    document.getElementById("nomeGrupo");
+  const nomeGrupo = document.getElementById("nomeGrupo");
+  if (!nomeGrupo || carregandoGrupoGRUPOS) return;
+  carregandoGrupoGRUPOS = true;
+  try {
+    await reconciliarGrupoGRUPOS();
+    const comGrupo = document.getElementById("estadoComGrupo");
+    const semGrupo = document.getElementById("estadoSemGrupo");
+    const statusGrupo = document.getElementById("statusGrupo");
 
-  let statusGrupo =
-    document.getElementById("statusGrupo");
-
-  let listaGrupo =
-    document.getElementById("listaGrupo");
-
-  let campoNovoGrupo =
-    document.getElementById("novoGrupo");
-
-    let btnSairGrupo =
-  document.getElementById("btnSairGrupo");
-  let cardSolicitacoesGrupo =
-  document.getElementById("cardSolicitacoesGrupo");
-
-let listaSolicitacoesGrupo =
-  document.getElementById("listaSolicitacoesGrupo");
-
-let btnCompartilharGrupo =
-  document.getElementById("btnCompartilharGrupo");
-  if (!nomeGrupo) return;
-
-  if (
-    dadosUsuario &&
-    dadosUsuario.grupoNome
-  ) {
-    nomeGrupo.innerText =
-      dadosUsuario.grupoNome;
-let grupoRef =
-  doc(db, "grupos", dadosUsuario.grupoId);
-
-let grupoSnap =
-  await getDoc(grupoRef);
-
-if (grupoSnap.exists()) {
-
-  let grupo =
-    grupoSnap.data();
-
-  dadosUsuario.membrosGrupo =
-    grupo.membros || [];
-
-}
-    if (statusGrupo) {
-      statusGrupo.innerText =
-        dadosUsuario.papelGrupo === "dono"
-        
-          ? "👑 Você é o dono deste grupo."
-          : "👥 Você participa deste grupo.";
+    if (grupoAtualGRUPOS && dadosUsuario && dadosUsuario.grupoId) {
+      const grupo = grupoAtualGRUPOS;
+      if (comGrupo) comGrupo.style.display = "block";
+      if (semGrupo) semGrupo.style.display = "none";
+      nomeGrupo.textContent = grupo.nome;
+      const souDono = grupo.donoUid === usuarioAtual.uid;
+      if (statusGrupo) {
+        statusGrupo.textContent =
+          (souDono ? "👑 Você é o dono" : "👥 Você participa") +
+          " • " + grupo.membros.length +
+          (grupo.membros.length === 1 ? " motorista" : " motoristas") +
+          (grupo.cidade ? " • " + grupo.cidade : "") +
+          " • " + (grupo.publico ? "Público" : "Fechado");
+      }
+      desenharRankingGrupoGRUPOS(grupo);
+      desenharDesafioGrupoGRUPOS(grupo);
+      desenharConviteGrupoGRUPOS(grupo, souDono);
+      desenharMembrosGrupoGRUPOS(grupo, souDono);
+      desenharSolicitacoesGrupoGRUPOS(grupo, souDono);
+      const btnApagar = document.getElementById("btnApagarGrupo");
+      if (btnApagar) {
+        btnApagar.style.display =
+          souDono && grupo.membros.length === 1 ? "block" : "none";
+      }
+      const btnPublico = document.getElementById("btnAlternarPublicoGrupo");
+      if (btnPublico) {
+        btnPublico.style.display = souDono ? "block" : "none";
+        btnPublico.textContent = grupo.publico
+          ? "🔒 Tornar grupo fechado"
+          : "🌎 Tornar grupo público";
+      }
+    } else {
+      if (comGrupo) comGrupo.style.display = "none";
+      if (semGrupo) semGrupo.style.display = "block";
+      nomeGrupo.textContent = "Sem grupo";
+      if (statusGrupo) {
+        statusGrupo.textContent =
+          "Entre com código, explore grupos públicos ou crie o seu.";
+      }
+      await desenharConviteRecebidoGRUPOS();
+      desenharAguardandoGrupoGRUPOS();
+      await carregarExplorarGrupos();
     }
-
-    if (campoNovoGrupo) {
-      campoNovoGrupo.style.display = "none";
-    }
-    if (btnSairGrupo) {
-  btnSairGrupo.style.display = "block";
-}
-if (btnCompartilharGrupo) {
-  btnCompartilharGrupo.style.display = "block";
-}
-
-    let botaoCriar =
-      document.querySelector("button[onclick='criarGrupo()']");
-
-    if (botaoCriar) {
-      botaoCriar.style.display = "none";
-    }
-
-    if (listaGrupo) {
-
-  listaGrupo.innerHTML = "";
-
-  let membros = dadosUsuario.membrosGrupo || [];
-
-  membros.forEach(membro => {
-
-    listaGrupo.innerHTML += `
-      <li>
-
-        ${membro.papel === "dono" ? "👑" : "👤"}
-        ${membro.email}
-
-        <br>
-
-        <small>
-          ${
-            membro.papel === "dono"
-              ? "Dono do grupo"
-              : "Membro"
-          }
-        </small>
-
-      </li>
-    `;
-  });
-
-}
-    if (
-  cardSolicitacoesGrupo &&
-  listaSolicitacoesGrupo &&
-  dadosUsuario.papelGrupo === "dono"
-) {
-  cardSolicitacoesGrupo.style.display = "block";
-
-  listaSolicitacoesGrupo.innerHTML =
-    "<div class=\"esqueleto-mms\" aria-label=\"Carregando solicitações\"><span></span><span></span></div>";
-
-  carregarSolicitacoesGrupo();
+    atualizarSeloGrupoGRUPOS();
+  } catch (erro) {
+    console.error("GRUPOS: erro ao carregar tela:", erro);
+    mostrarAvisoGrupoGRUPOS(
+      "Não consegui carregar o grupo agora. Confira a conexão."
+    );
+  } finally {
+    carregandoGrupoGRUPOS = false;
+  }
 }
 
-  } else {
-    nomeGrupo.innerText =
-      "Sem grupo";
-
-    if (statusGrupo) {
-      statusGrupo.innerText =
-        "Você ainda não participa de um grupo.";
-    }
-
-    if (campoNovoGrupo) {
-      campoNovoGrupo.style.display = "block";
-    }
-    if (btnSairGrupo) {
-  btnSairGrupo.style.display = "none";
+async function desenharConviteRecebidoGRUPOS() {
+  const caixa = document.getElementById("cardConviteRecebido");
+  if (!caixa) return;
+  const codigo = estadoGrupoGRUPOS.conviteCodigo;
+  if (!codigo || (dadosUsuario && dadosUsuario.grupoId)) {
+    caixa.style.display = "none";
+    caixa.innerHTML = "";
+    return;
+  }
+  const convite = await buscarGrupoPorCodigoGRUPOS(codigo);
+  if (!convite || !convite.grupoId) {
+    caixa.style.display = "none";
+    return;
+  }
+  estadoGrupoGRUPOS.conviteGrupoNome = convite.nome || "";
+  caixa.style.display = "block";
+  caixa.innerHTML = `
+    <h2>🎉 Você foi convidado</h2>
+    <p>Grupo <strong>${escaparHtmlGRUPOS(convite.nome || "")}</strong>
+    ${convite.cidade ? "• " + escaparHtmlGRUPOS(convite.cidade) : ""}
+    • dono ${escaparHtmlGRUPOS(convite.donoNome || "Motorista")}</p>
+    <button onclick="entrarComCodigoGrupo('${codigo}')">
+      🚪 Entrar no grupo
+    </button>
+    <button class="secundario" onclick="dispensarConviteGrupoGRUPOS()">
+      Agora não
+    </button>`;
 }
-if (btnCompartilharGrupo) {
-  btnCompartilharGrupo.style.display = "none";
+
+function desenharAguardandoGrupoGRUPOS() {
+  const caixa = document.getElementById("cardAguardandoGrupo");
+  if (!caixa) return;
+  const nome = estadoGrupoGRUPOS.aguardandoGrupoNome ||
+    (dadosUsuario && dadosUsuario.grupoSolicitacaoNome) || "";
+  if (!nome) {
+    caixa.style.display = "none";
+    caixa.innerHTML = "";
+    return;
+  }
+  caixa.style.display = "block";
+  caixa.innerHTML = `
+    <h2>⏳ Solicitação enviada</h2>
+    <p>Aguardando o dono do grupo
+    <strong>${escaparHtmlGRUPOS(nome)}</strong> aceitar.
+    Quando ele aceitar, você entra sozinho ao abrir o MMS.</p>
+    <button class="secundario" onclick="cancelarSolicitacaoGrupo()">
+      Cancelar solicitação
+    </button>`;
 }
 
-if (grupo.eventos) {
-
-  document.getElementById("metaDesafioGrupo").value =
-    grupo.eventos.desafio || "";
-
-  document.getElementById("descricaoCampeonatoGrupo").value =
-    grupo.eventos.campeonato || "";
-
-  document.getElementById("premiacaoGrupo").value =
-    grupo.eventos.premiacao || "";
-
+function entradaPropriaSemanaGRUPOS(chaveSemana) {
+  if (!usuarioAtual) return null;
+  return entradaPropriaGraficoSEG(
+    corridasFirebase.filter(
+      item => item && chaveSemanaSEG(item.data) === chaveSemana
+    ),
+    usuarioAtual.uid,
+    nomeExibicaoGRUPOS()
+  );
 }
- 
-    let botaoCriar =
-      document.querySelector("button[onclick='criarGrupo()']");
 
-    if (botaoCriar) {
-      botaoCriar.style.display = "block";
-    }
-
-    if (listaGrupo) {
-      listaGrupo.innerHTML =
-        "<li>Nenhum membro</li>";
+function desenharRankingGrupoGRUPOS(grupo) {
+  const lista = document.getElementById("rankingGrupoSemana");
+  const posicaoCaixa = document.getElementById("posicaoGrupoSemana");
+  if (!lista) return;
+  const chaveAtual = chaveSemanaSEG(chaveDataLocal(new Date()));
+  const ranking = rankingGrupoGRUPOS(
+    rankingPublicoDocs, grupo.membros, chaveAtual,
+    usuarioAtual ? usuarioAtual.uid : ""
+  );
+  const propria = entradaPropriaSemanaGRUPOS(chaveAtual);
+  if (propria) {
+    const eu = ranking.find(item => item.souEu);
+    if (eu && propria.valor > eu.valor) {
+      eu.valor = propria.valor;
+      eu.corridas = propria.corridas;
+      eu.lancou = true;
+      ranking.sort((a, b) => b.valor - a.valor || b.corridas - a.corridas);
+      const primeiro = ranking.length ? ranking[0].valor : 0;
+      ranking.forEach((item, indice) => {
+        item.posicao = indice + 1;
+        item.faltaParaPrimeiro = item.posicao === 1
+          ? 0 : Math.max(0, primeiro - item.valor);
+      });
     }
   }
-  carregarExplorarGrupos();
-  // SEG: mantém grupoId do documento público atualizado
-  // (criar/entrar/sair de grupo reflete no ranking).
-  sincronizarRankingPublicoSEG();
+  const eu = ranking.find(item => item.souEu);
+  if (posicaoCaixa && eu) {
+    posicaoCaixa.textContent = eu.posicao === 1
+      ? "🏆 Você está em 1º na turma esta semana!"
+      : "Você está em " + eu.posicao + "º • faltam " +
+        formatarMoeda(eu.faltaParaPrimeiro) + " para o 1º";
+  }
+  lista.innerHTML = ranking.map(item => `
+    <li class="grupos-ranking-linha${item.souEu ? " grupos-eu" : ""}">
+      <span class="grupos-ranking-posicao">${
+        item.posicao === 1 ? "🥇" :
+        item.posicao === 2 ? "🥈" :
+        item.posicao === 3 ? "🥉" : item.posicao + "º"
+      }</span>
+      <span class="grupos-ranking-nome">
+        ${escaparHtmlGRUPOS(item.nome)}${item.souEu ? " (você)" : ""}
+        <small>${item.lancou
+          ? item.corridas + " corridas"
+          : "ainda não lançou esta semana"}</small>
+      </span>
+      <strong>${formatarMoeda(item.valor)}</strong>
+    </li>`).join("") ||
+    "<li>Nenhum membro ainda. Convide a turma!</li>";
+  const atalho = document.getElementById("atalhoComparacaoGeral");
+  if (atalho) {
+    atalho.textContent =
+      "Ver comparação geral — todos os motoristas do MMS";
+  }
+}
+
+function desenharDesafioGrupoGRUPOS(grupo) {
+  const visual = document.getElementById("visualDesafioGrupo");
+  const formulario = document.getElementById("formularioDesafioGrupo");
+  if (!visual) return;
+  const souDono = grupo.donoUid === (usuarioAtual && usuarioAtual.uid);
+  if (formulario) {
+    formulario.style.display = souDono ? "block" : "none";
+  }
+  const chaveAtual = chaveSemanaSEG(chaveDataLocal(new Date()));
+  const ranking = rankingGrupoGRUPOS(
+    rankingPublicoDocs, grupo.membros, chaveAtual,
+    usuarioAtual ? usuarioAtual.uid : ""
+  );
+  let html = "";
+
+  // GRUPOS item 20: campeão da semana passada, calculado
+  // dos totais públicos; histórico guardado tem prioridade.
+  const historico = Array.isArray(grupo.historicoDesafios)
+    ? grupo.historicoDesafios
+    : [];
+  const ultimo = historico[historico.length - 1];
+  if (ultimo && ultimo.campeaoNome) {
+    html += `<div class="grupos-campeao">
+      🏆 Campeão da semana passada: <strong>${
+        escaparHtmlGRUPOS(ultimo.campeaoNome)
+      }</strong>${ultimo.empate ? " (empate)" : ""}
+      ${ultimo.premio
+        ? "• prêmio combinado: " + escaparHtmlGRUPOS(ultimo.premio)
+        : ""}
+    </div>`;
+  }
+
+  const desafio = grupo.desafioSemana;
+  if (desafio && desafio.semana === chaveAtual) {
+    const progresso = progressoDesafioGRUPOS(desafio, ranking);
+    html += `<p><strong>🎯 ${escaparHtmlGRUPOS(progresso.rotulo)}</strong>${
+      desafio.modelo === "metaValor" && progresso.meta > 0
+        ? " • meta " + formatarMoeda(progresso.meta)
+        : ""
+    }${progresso.premio
+      ? "<br>🎁 Prêmio combinado: " +
+        escaparHtmlGRUPOS(progresso.premio)
+      : ""}</p>`;
+    html += progresso.lista.map(item => {
+      const texto = desafio.modelo === "maisCorridas"
+        ? item.corridas + " corridas"
+        : desafio.modelo === "metaValor" ||
+            desafio.modelo === "metaPropria"
+          ? Math.round(item.pontuacao) + "%" +
+            (item.bateuMeta ? " ✅" : "")
+          : formatarMoeda(item.valor);
+      const largura = desafio.modelo === "metaValor" ||
+          desafio.modelo === "metaPropria"
+        ? Math.round(item.pontuacao)
+        : progresso.lista[0] && progresso.lista[0].pontuacao > 0
+          ? Math.round(
+              (item.pontuacao / progresso.lista[0].pontuacao) * 100
+            )
+          : 0;
+      return `<div class="grupos-desafio-linha${item.souEu ? " grupos-eu" : ""}">
+        <span>${item.posicaoDesafio}º ${escaparHtmlGRUPOS(item.nome)}</span>
+        <span class="grupos-desafio-trilho">
+          <span style="width:${largura}%"></span>
+        </span>
+        <strong>${texto}</strong>
+      </div>`;
+    }).join("");
+    if (progresso.lider) {
+      html += `<p>🔥 Ganhando agora: <strong>${
+        escaparHtmlGRUPOS(progresso.lider.nome)
+      }</strong>. Encerra no domingo.</p>`;
+    } else {
+      html += "<p>Ninguém pontuou ainda esta semana.</p>";
+    }
+  } else if (desafio && desafio.semana < chaveAtual) {
+    const rankingAnterior = rankingGrupoGRUPOS(
+      rankingPublicoDocs, grupo.membros, desafio.semana,
+      usuarioAtual ? usuarioAtual.uid : ""
+    );
+    const resultado = campeaoSemanaGRUPOS(desafio, rankingAnterior);
+    html += resultado.semLancamento
+      ? "<p>O desafio da semana passada terminou sem lançamento da turma.</p>"
+      : `<div class="grupos-campeao">🏆 Campeão do desafio: <strong>${
+          escaparHtmlGRUPOS(
+            resultado.campeoes.map(c => c.nome).join(" e ")
+          )
+        }</strong>${resultado.empate ? " (empate)" : ""}${
+          resultado.premio
+            ? " • prêmio combinado: " +
+              escaparHtmlGRUPOS(resultado.premio)
+            : ""
+        }</div>`;
+    html += souDono
+      ? `<button onclick="repetirDesafioGrupo()">
+           🔁 Repetir desafio esta semana
+         </button>`
+      : "<p>Aguardando o dono lançar o desafio desta semana.</p>";
+    // Dono fecha a semana no histórico ao abrir, uma vez.
+    if (souDono && !resultado.semLancamento) {
+      registrarCampeaoDesafioGRUPOS(grupo, desafio, resultado);
+    }
+  } else if (grupo.desafioTitulo || grupo.campeonatoDescricao || grupo.premiacao) {
+    html += `<p>🎯 ${escaparHtmlGRUPOS(
+      grupo.desafioTitulo || grupo.campeonatoDescricao || "Desafio do grupo"
+    )}${grupo.premiacao
+      ? "<br>🎁 " + escaparHtmlGRUPOS(grupo.premiacao)
+      : ""}</p>`;
+    if (souDono) {
+      html += "<p>Salve um desafio novo abaixo para acompanhar com progresso.</p>";
+    }
+  } else {
+    html += souDono
+      ? "<p>Nenhum desafio esta semana. Escolha um modelo abaixo.</p>"
+      : "<p>Nenhum desafio ativo esta semana.</p>";
+  }
+  visual.innerHTML = html;
+
+  if (souDono) {
+    const modelo = document.getElementById("modeloDesafioGrupo");
+    const meta = document.getElementById("metaValorDesafioGrupo");
+    const premio = document.getElementById("premioDesafioGrupo");
+    if (modelo && desafio && desafio.modelo) modelo.value = desafio.modelo;
+    if (meta && desafio && desafio.meta) meta.value = desafio.meta;
+    if (premio && desafio && desafio.premio) premio.value = desafio.premio;
+    atualizarCampoMetaDesafioGRUPOS();
+  }
+}
+
+function atualizarCampoMetaDesafioGRUPOS() {
+  const modelo = document.getElementById("modeloDesafioGrupo")?.value;
+  const campo = document.getElementById("campoMetaDesafioGrupo");
+  if (campo) {
+    campo.style.display = modelo === "metaValor" ? "block" : "none";
+  }
+}
+window.atualizarCampoMetaDesafioGRUPOS = atualizarCampoMetaDesafioGRUPOS;
+
+async function registrarCampeaoDesafioGRUPOS(grupo, desafio, resultado) {
+  try {
+    const historico = Array.isArray(grupo.historicoDesafios)
+      ? [...grupo.historicoDesafios]
+      : [];
+    if (historico.some(item => item.semana === desafio.semana)) return;
+    historico.push({
+      semana: desafio.semana,
+      modelo: desafio.modelo,
+      premio: resultado.premio || "",
+      campeaoNome: resultado.campeoes.map(c => c.nome).join(" e "),
+      empate: resultado.empate
+    });
+    await updateDoc(doc(db, "grupos", grupo.id), {
+      historicoDesafios: historico.slice(-12)
+    });
+    grupo.historicoDesafios = historico.slice(-12);
+  } catch (erro) {
+    console.warn("GRUPOS: campeão não registrado:", erro);
+  }
+}
+
+function desenharConviteGrupoGRUPOS(grupo, souDono) {
+  const codigo = document.getElementById("codigoConviteGrupoTela");
+  if (codigo) codigo.textContent = grupo.codigoConvite || "—";
+  const btnNovo = document.getElementById("btnNovoCodigoGrupo");
+  if (btnNovo) btnNovo.style.display = souDono ? "block" : "none";
+}
+
+function desenharMembrosGrupoGRUPOS(grupo, souDono) {
+  const lista = document.getElementById("listaGrupo");
+  if (!lista) return;
+  lista.innerHTML = grupo.membros.map(membro => `
+    <li class="grupos-membro-linha">
+      <span>${membro.papel === "dono" ? "👑" : "👤"}
+        ${escaparHtmlGRUPOS(membro.nome)}
+        <small>${membro.papel === "dono" ? "Dono do grupo" : "Membro"}</small>
+      </span>
+      ${souDono && membro.papel !== "dono" ? `
+        <span class="grupos-membro-acoes">
+          <button class="secundario"
+            onclick="transferirLiderancaGrupo('${membro.uid}')">
+            Passar liderança
+          </button>
+          <button class="secundario"
+            onclick="removerMembroGrupo('${membro.uid}')">
+            Remover
+          </button>
+        </span>` : ""}
+    </li>`).join("") || "<li>Nenhum membro</li>";
+}
+
+function desenharSolicitacoesGrupoGRUPOS(grupo, souDono) {
+  const card = document.getElementById("cardSolicitacoesGrupo");
+  const lista = document.getElementById("listaSolicitacoesGrupo");
+  if (!card || !lista) return;
+  card.style.display = souDono ? "block" : "none";
+  if (!souDono) return;
+  lista.innerHTML = grupo.solicitacoes.length
+    ? grupo.solicitacoes.map(item => `
+        <div class="item-solicitacao">
+          <strong>${escaparHtmlGRUPOS(item.nome)}</strong>
+          <span class="grupos-solicitacao-acoes">
+            <button onclick="aceitarSolicitacao('${item.uid}')">
+              ✅ Aceitar
+            </button>
+            <button class="secundario"
+              onclick="recusarSolicitacao('${item.uid}')">
+              Recusar
+            </button>
+          </span>
+        </div>`).join("")
+    : "Nenhuma solicitação pendente.";
+}
+
+async function carregarSolicitacoesGrupo() {
+  if (grupoAtualGRUPOS) {
+    desenharSolicitacoesGrupoGRUPOS(
+      grupoAtualGRUPOS,
+      grupoAtualGRUPOS.donoUid === (usuarioAtual && usuarioAtual.uid)
+    );
+  }
 }
 
 async function carregarExplorarGrupos() {
-
-  let lista =
-    document.getElementById("listaExplorarGrupos");
-
+  const lista = document.getElementById("listaExplorarGrupos");
   if (!lista) return;
-
-  lista.innerHTML = "<div class=\"esqueleto-mms\" aria-label=\"Carregando\"><span></span><span></span><span></span></div>"; // VISUAL3 item 20
-
-  let gruposSnap =
-    await getDocs(collection(db, "grupos"));
-
-  lista.innerHTML = "";
-
-  gruposSnap.forEach(docGrupo => {
-
-    let grupo = docGrupo.data();
-
-    let jaParticipo =
-  dadosUsuario &&
-  dadosUsuario.grupoId === docGrupo.id;
-
-  if (jaParticipo) return;
-
-    let quantidade =
-      (grupo.membros || []).length;
-      let dono =
-  grupo.donoNome ||
-  grupo.donoEmail ||
-  "Administrador";
-
-    lista.innerHTML += `
-
-
-      <div class="card-grupo-publico">
-
-        <h3>🏆 ${grupo.nome}</h3>
-
-        <p>
-  👑 ${dono}
-</p>
-
-        <p>
-          👥 ${quantidade} membros
-        </p>
-
-      ${
-  jaParticipo
-    ? `<p>✅ Você já participa deste grupo.</p>`
-    : `
-      <button onclick="solicitarEntradaGrupo('${docGrupo.id}')">
-        📨 Solicitar Entrada
-      </button>
-    `
+  lista.innerHTML =
+    '<div class="esqueleto-mms" aria-label="Carregando">' +
+    "<span></span><span></span><span></span></div>";
+  let cartoes = [];
+  try {
+    const snap = await getDocs(collection(db, "gruposPublicos"));
+    snap.forEach(docSnap => {
+      cartoes.push({ grupoId: docSnap.id, ...docSnap.data() });
+    });
+  } catch (erro) {
+    console.warn("GRUPOS: explorar público indisponível:", erro);
+  }
+  if (!cartoes.length) {
+    // Reserva enquanto cartão/migração não rodaram.
+    try {
+      const snap = await getDocs(query(
+        collection(db, "grupos"),
+        where("publico", "==", true)
+      ));
+      snap.forEach(docSnap => {
+        const cartao = cartaoPublicoGrupoGRUPOS(
+          docSnap.id, docSnap.data()
+        );
+        if (cartao) cartoes.push(cartao);
+      });
+    } catch (erro) {
+      console.warn("GRUPOS: reserva do explorar falhou:", erro);
+    }
+  }
+  window.__cartoesExplorarGRUPOS = cartoes;
+  desenharExplorarGRUPOS();
 }
-      </div>
 
-    `;
+function desenharExplorarGRUPOS() {
+  const lista = document.getElementById("listaExplorarGrupos");
+  if (!lista) return;
+  const busca = document.getElementById("buscaExplorarGrupos")?.value || "";
+  const cartoes = filtrarExplorarGRUPOS(
+    window.__cartoesExplorarGRUPOS || [],
+    busca,
+    dadosUsuario && dadosUsuario.grupoId
+  );
+  const jaTemGrupo = Boolean(dadosUsuario && dadosUsuario.grupoId);
+  const aguardando = Boolean(
+    dadosUsuario && dadosUsuario.grupoSolicitacaoId
+  );
+  lista.innerHTML = cartoes.length
+    ? cartoes.map(cartao => `
+        <div class="card-grupo-publico">
+          <h3>🏆 ${escaparHtmlGRUPOS(cartao.nome || "Grupo MMS")}</h3>
+          <p>👑 ${escaparHtmlGRUPOS(cartao.donoNome || "Motorista")}${
+            cartao.cidade
+              ? " • " + escaparHtmlGRUPOS(cartao.cidade)
+              : ""
+          }</p>
+          <p>👥 ${numeroSeguro(cartao.quantidadeMembros)} membros</p>
+          ${jaTemGrupo
+            ? `<p>Você já está no grupo ${
+                escaparHtmlGRUPOS(dadosUsuario.grupoNome || "")
+              }.</p>`
+            : aguardando
+              ? "<p>⏳ Você já tem uma solicitação aguardando.</p>"
+              : `<button onclick="solicitarEntradaGrupo('${cartao.grupoId}')">
+                   📨 Solicitar entrada
+                 </button>`}
+        </div>`).join("")
+    : "<p>Nenhum grupo público encontrado. Entre com código ou crie o seu.</p>";
+}
+window.desenharExplorarGRUPOS = desenharExplorarGRUPOS;
 
+// GRUPOS itens 1, 7 e 10: aceitar/recusar/sair/remover/
+// transferir em transação, só mexendo no grupo. A ficha da
+// outra pessoa se sincroniza quando ela abrir o app.
+async function transacaoGrupoGRUPOS(aplicar, campos) {
+  const grupoId = dadosUsuario && dadosUsuario.grupoId;
+  if (!usuarioAtual || !grupoId) {
+    throw new Error("Grupo não encontrado.");
+  }
+  const grupoRef = doc(db, "grupos", grupoId);
+  let grupoFinal = null;
+  await runTransaction(db, async transacao => {
+    const snap = await transacao.get(grupoRef);
+    if (!snap.exists()) throw new Error("Grupo não encontrado.");
+    const resultado = aplicar(snap.data());
+    if (!resultado.ok) throw new Error(resultado.erro);
+    grupoFinal = resultado.grupo;
+    transacao.update(grupoRef, campos(grupoFinal));
   });
-
+  grupoAtualGRUPOS = { id: grupoId, ...grupoFinal };
+  return grupoFinal;
 }
+
+async function aceitarSolicitacao(uidSolicitante) {
+  try {
+    const grupo = await transacaoGrupoGRUPOS(
+      dados => aplicarAceiteGRUPOS(dados, uidSolicitante),
+      g => ({
+        membros: g.membros,
+        membrosUids: g.membrosUids,
+        solicitacoes: g.solicitacoes,
+        solicitacoesUids: g.solicitacoesUids
+      })
+    );
+    await sincronizarCartaoEConviteGRUPOS(dadosUsuario.grupoId, grupo);
+    await carregarGrupo();
+    mostrarAvisoGrupoGRUPOS(
+      "✅ Solicitação aceita! A pessoa entra ao abrir o MMS."
+    );
+  } catch (erro) {
+    console.error(erro);
+    mostrarAvisoGrupoGRUPOS(erro.message || "Erro ao aceitar.");
+  }
+}
+window.aceitarSolicitacao = aceitarSolicitacao;
+
+async function recusarSolicitacao(uidSolicitante) {
+  try {
+    await transacaoGrupoGRUPOS(
+      dados => aplicarRecusaGRUPOS(dados, uidSolicitante),
+      g => ({
+        solicitacoes: g.solicitacoes,
+        solicitacoesUids: g.solicitacoesUids
+      })
+    );
+    await carregarGrupo();
+    mostrarAvisoGrupoGRUPOS("Solicitação recusada.");
+  } catch (erro) {
+    console.error(erro);
+    mostrarAvisoGrupoGRUPOS(erro.message || "Erro ao recusar.");
+  }
+}
+window.recusarSolicitacao = recusarSolicitacao;
+
+async function removerMembroGrupo(uidAlvo) {
+  if (!confirm("Remover este motorista do grupo? Ele continua na comparação geral.")) {
+    return;
+  }
+  try {
+    const grupo = await transacaoGrupoGRUPOS(
+      dados => aplicarRemocaoGRUPOS(dados, uidAlvo, usuarioAtual.uid),
+      g => ({ membros: g.membros, membrosUids: g.membrosUids })
+    );
+    await sincronizarCartaoEConviteGRUPOS(dadosUsuario.grupoId, grupo);
+    await carregarGrupo();
+    mostrarAvisoGrupoGRUPOS("Membro removido do grupo.");
+  } catch (erro) {
+    console.error(erro);
+    mostrarAvisoGrupoGRUPOS(erro.message || "Erro ao remover.");
+  }
+}
+window.removerMembroGrupo = removerMembroGrupo;
+
+async function transferirLiderancaGrupo(uidNovoDono) {
+  if (!confirm("Passar a liderança do grupo para este motorista?")) {
+    return;
+  }
+  try {
+    const grupo = await transacaoGrupoGRUPOS(
+      dados => aplicarTransferenciaGRUPOS(
+        dados, uidNovoDono, usuarioAtual.uid
+      ),
+      g => ({
+        donoUid: g.donoUid,
+        donoNome: g.donoNome,
+        membros: g.membros,
+        membrosUids: g.membrosUids
+      })
+    );
+    await atualizarFichaGrupoGRUPOS({ papelGrupo: "membro" });
+    await sincronizarCartaoEConviteGRUPOS(dadosUsuario.grupoId, grupo);
+    await carregarGrupo();
+    mostrarAvisoGrupoGRUPOS("👑 Liderança passada. Você continua no grupo como membro.");
+  } catch (erro) {
+    console.error(erro);
+    mostrarAvisoGrupoGRUPOS(erro.message || "Erro ao transferir.");
+  }
+}
+window.transferirLiderancaGrupo = transferirLiderancaGrupo;
+
 async function sairDoGrupo() {
   if (!usuarioAtual || !dadosUsuario?.grupoId) {
-    alert("Grupo não encontrado.");
+    mostrarAvisoGrupoGRUPOS("Grupo não encontrado.");
     return;
   }
-
-  const confirmar = confirm("Deseja sair deste grupo?");
-
-  if (!confirmar) return;
-
+  const souDonoSozinho = grupoAtualGRUPOS &&
+    grupoAtualGRUPOS.donoUid === usuarioAtual.uid &&
+    grupoAtualGRUPOS.membros.length === 1;
+  if (!confirm(
+    souDonoSozinho
+      ? "Você é o único membro. Sair apaga o grupo. Continuar?"
+      : "Deseja sair deste grupo? Você continua na comparação geral."
+  )) {
+    return;
+  }
   try {
-    let grupoRef = doc(db, "grupos", dadosUsuario.grupoId);
-    let grupoSnap = await getDoc(grupoRef);
-
-   if (!grupoSnap.exists()) {
-  await updateDoc(
-    doc(db, "usuarios", usuarioAtual.uid),
-    {
-      grupoId: "",
-      grupoNome: "",
-      papelGrupo: "",
-      codigoConviteGrupo: ""
-    }
-  );
-
-  dadosUsuario.grupoId = "";
-  dadosUsuario.grupoNome = "";
-  dadosUsuario.papelGrupo = "";
-  dadosUsuario.codigoConviteGrupo = "";
-  dadosUsuario.membrosGrupo = [];
-
-  await carregarGrupo();
-
-  alert("Grupo antigo removido da sua conta.");
-  return;
-}
-
-    let grupo = grupoSnap.data();
-    let membros = grupo.membros || [];
-
-    let souDono =
-      dadosUsuario.papelGrupo === "dono";
-
-    if (souDono && membros.length > 1) {
-      alert(
-        "Você é o dono do grupo. Antes de sair, remova os membros ou transfira a liderança."
+    const grupoId = dadosUsuario.grupoId;
+    const grupoRef = doc(db, "grupos", grupoId);
+    let apagar = false;
+    let grupoFinal = null;
+    await runTransaction(db, async transacao => {
+      const snap = await transacao.get(grupoRef);
+      if (!snap.exists()) { apagar = false; return; }
+      const resultado = aplicarSaidaGRUPOS(
+        snap.data(), usuarioAtual.uid
       );
-      return;
-    }
-
-   let novosMembros = membros.filter(
-  membro => membro.uid !== usuarioAtual.uid
-);
-
-if (souDono && membros.length === 1) {
-  await deleteDoc(grupoRef);
-} else {
-  await updateDoc(grupoRef, {
-    membros: novosMembros
-  });
-}
-
-    await updateDoc(
-      doc(db, "usuarios", usuarioAtual.uid),
-      {
-        grupoId: "",
-        grupoNome: "",
-        papelGrupo: "",
-        codigoConviteGrupo: ""
+      if (!resultado.ok) throw new Error(resultado.erro);
+      apagar = resultado.apagarGrupo;
+      grupoFinal = resultado.grupo;
+      if (apagar) {
+        transacao.delete(grupoRef);
+      } else {
+        transacao.update(grupoRef, {
+          membros: grupoFinal.membros,
+          membrosUids: grupoFinal.membrosUids
+        });
       }
-    );
-
-    dadosUsuario.grupoId = "";
-    dadosUsuario.grupoNome = "";
-    dadosUsuario.papelGrupo = "";
-    dadosUsuario.codigoConviteGrupo = "";
-    dadosUsuario.membrosGrupo = [];
-
-    carregarGrupo();
-
-    alert("Você saiu do grupo.");
-  } catch (erro) {
-    console.error(erro);
-    alert("Erro ao sair do grupo");
-  }
-}
-
-window.sairDoGrupo = sairDoGrupo;
-async function carregarSolicitacoesGrupo() {
-
-  let lista =
-    document.getElementById("listaSolicitacoesGrupo");
-
-  if (!lista || !dadosUsuario?.grupoId) return;
-
-  try {
-
-    let grupoSnap =
-      await getDoc(
-        doc(db, "grupos", dadosUsuario.grupoId)
-      );
-
-    if (!grupoSnap.exists()) return;
-
-    let grupo = grupoSnap.data();
-
-    let solicitacoes =
-      grupo.solicitacoes || [];
-
-    if (solicitacoes.length === 0) {
-      lista.innerHTML =
-        "Nenhuma solicitação pendente.";
-      return;
-    }
-
-    lista.innerHTML = "";
-
-    solicitacoes.forEach(item => {
-
-      if (item.status !== "pendente") return;
-
-      lista.innerHTML += `
-        <div class="item-solicitacao">
-
-          <strong>${item.email}</strong>
-
-          <br>
-
-          <button
-            onclick="aceitarSolicitacao('${item.uid}')"
-          >
-            ✅ Aceitar
-          </button>
-
-          <button
-            onclick="recusarSolicitacao('${item.uid}')"
-          >
-            ❌ Recusar
-          </button>
-
-        </div>
-      `;
     });
-
-  } catch (erro) {
-
-    console.error(erro);
-
-  }
-
-}
-async function aceitarSolicitacao(uidSolicitante) {
-  if (!usuarioAtual || !dadosUsuario?.grupoId) {
-    alert("Grupo não encontrado.");
-    return;
-  }
-
-  try {
-    let grupoRef = doc(db, "grupos", dadosUsuario.grupoId);
-    let grupoSnap = await getDoc(grupoRef);
-
- if (!grupoSnap.exists()) {
-  await updateDoc(
-    doc(db, "usuarios", usuarioAtual.uid),
-    {
+    if (apagar) {
+      await deleteDoc(doc(db, "gruposPublicos", grupoId)).catch(() => {});
+      if (grupoFinal && grupoFinal.codigoConvite) {
+        await deleteDoc(
+          doc(db, "convitesGrupo", grupoFinal.codigoConvite)
+        ).catch(() => {});
+      }
+    }
+    await atualizarFichaGrupoGRUPOS({
       grupoId: "",
       grupoNome: "",
       papelGrupo: "",
       codigoConviteGrupo: ""
-    }
-  );
-
-  dadosUsuario.grupoId = "";
-  dadosUsuario.grupoNome = "";
-  dadosUsuario.papelGrupo = "";
-  dadosUsuario.codigoConviteGrupo = "";
-  dadosUsuario.membrosGrupo = [];
-
-  carregarGrupo();
-
-  alert("Grupo antigo removido da sua conta.");
-  return;
-}
-
-    let grupo = grupoSnap.data();
-
-    let solicitacoes = grupo.solicitacoes || [];
-    let membros = grupo.membros || [];
-
-    let solicitacao = solicitacoes.find(
-      item => item.uid === uidSolicitante
-    );
-
-    if (!solicitacao) {
-      alert("Solicitação não encontrada.");
-      return;
-    }
-
-    let jaMembro = membros.some(
-      membro => membro.uid === uidSolicitante
-    );
-
-    if (!jaMembro) {
-      membros.push({
-        uid: solicitacao.uid,
-        email: solicitacao.email,
-        papel: "membro"
-      });
-    }
-
-    let novasSolicitacoes = solicitacoes.filter(
-      item => item.uid !== uidSolicitante
-    );
-
-    await updateDoc(grupoRef, {
-      membros,
-      solicitacoes: novasSolicitacoes
     });
-
-    await updateDoc(doc(db, "usuarios", uidSolicitante), {
-      grupoId: dadosUsuario.grupoId,
-      grupoNome: grupo.nome,
-      papelGrupo: "membro"
-    });
-
-    carregarGrupo();
-
-    alert("✅ Solicitação aceita!");
+    grupoAtualGRUPOS = null;
+    sincronizarRankingPublicoSEG(true);
+    await carregarGrupo();
+    mostrarAvisoGrupoGRUPOS(
+      apagar ? "Grupo apagado." : "Você saiu do grupo."
+    );
   } catch (erro) {
     console.error(erro);
-    alert("Erro ao aceitar solicitação.");
+    mostrarAvisoGrupoGRUPOS(erro.message || "Erro ao sair do grupo.");
   }
 }
+window.sairDoGrupo = sairDoGrupo;
 
-window.aceitarSolicitacao = aceitarSolicitacao;
-async function recusarSolicitacao(uidSolicitante) {
-  if (!usuarioAtual || !dadosUsuario?.grupoId) {
-    alert("Grupo não encontrado.");
+async function apagarGrupo() {
+  // Mesmo caminho do sair sendo dono sozinho, com nome claro.
+  return sairDoGrupo();
+}
+window.apagarGrupo = apagarGrupo;
+
+async function alternarPublicoGrupo() {
+  if (!grupoAtualGRUPOS || !dadosUsuario?.grupoId) return;
+  const novoPublico = !grupoAtualGRUPOS.publico;
+  if (!confirm(
+    novoPublico
+      ? "Tornar o grupo público? Ele aparece no Explorar e aceita solicitação."
+      : "Tornar o grupo fechado? Ele some do Explorar e só entra quem tem código."
+  )) {
     return;
   }
-
   try {
-    let grupoRef = doc(db, "grupos", dadosUsuario.grupoId);
-    let grupoSnap = await getDoc(grupoRef);
-
-    if (!grupoSnap.exists()) {
-      alert("Grupo não encontrado.");
-      return;
-    }
-
-    let grupo = grupoSnap.data();
-    let solicitacoes = grupo.solicitacoes || [];
-
-    let novasSolicitacoes = solicitacoes.filter(
-      item => item.uid !== uidSolicitante
-    );
-
-    await updateDoc(grupoRef, {
-      solicitacoes: novasSolicitacoes
+    await updateDoc(doc(db, "grupos", dadosUsuario.grupoId), {
+      publico: novoPublico,
+      privado: !novoPublico
     });
-
-    carregarGrupo();
-
-    alert("❌ Solicitação recusada.");
+    grupoAtualGRUPOS.publico = novoPublico;
+    grupoAtualGRUPOS.privado = !novoPublico;
+    await sincronizarCartaoEConviteGRUPOS(
+      dadosUsuario.grupoId, grupoAtualGRUPOS
+    );
+    await carregarGrupo();
+    mostrarAvisoGrupoGRUPOS(
+      novoPublico ? "🌎 Grupo público." : "🔒 Grupo fechado."
+    );
   } catch (erro) {
     console.error(erro);
-    alert("Erro ao recusar solicitação.");
+    mostrarAvisoGrupoGRUPOS("Erro ao mudar o grupo.");
   }
 }
+window.alternarPublicoGrupo = alternarPublicoGrupo;
 
-window.recusarSolicitacao = recusarSolicitacao;
+async function gerarNovoCodigoGrupo() {
+  if (!grupoAtualGRUPOS || !dadosUsuario?.grupoId) return;
+  if (!confirm("Gerar código novo? O código antigo para de funcionar.")) {
+    return;
+  }
+  try {
+    const antigo = grupoAtualGRUPOS.codigoConvite;
+    let novo = gerarCodigoGrupo();
+    for (let tentativa = 0; tentativa < 5; tentativa++) {
+      if (await codigoGrupoLivreGRUPOS(novo)) break;
+      novo = gerarCodigoGrupo();
+    }
+    await updateDoc(doc(db, "grupos", dadosUsuario.grupoId), {
+      codigoConvite: novo
+    });
+    grupoAtualGRUPOS.codigoConvite = novo;
+    if (antigo) {
+      await deleteDoc(doc(db, "convitesGrupo", antigo)).catch(() => {});
+    }
+    await sincronizarCartaoEConviteGRUPOS(
+      dadosUsuario.grupoId, grupoAtualGRUPOS
+    );
+    await atualizarFichaGrupoGRUPOS({ codigoConviteGrupo: novo });
+    await carregarGrupo();
+    mostrarAvisoGrupoGRUPOS("🔑 Código novo: " + novo);
+  } catch (erro) {
+    console.error(erro);
+    mostrarAvisoGrupoGRUPOS("Erro ao gerar código novo.");
+  }
+}
+window.gerarNovoCodigoGrupo = gerarNovoCodigoGrupo;
+
+async function copiarCodigoGrupo() {
+  const codigo = grupoAtualGRUPOS && grupoAtualGRUPOS.codigoConvite;
+  if (!codigo) return;
+  try {
+    await navigator.clipboard.writeText(codigo);
+    mostrarAvisoGrupoGRUPOS("🔑 Código copiado: " + codigo);
+  } catch (erro) {
+    mostrarAvisoGrupoGRUPOS("Código do grupo: " + codigo);
+  }
+}
+window.copiarCodigoGrupo = copiarCodigoGrupo;
+
+// GRUPOS itens 4, 12 e 13: compartilhar de verdade, com
+// folha do celular, WhatsApp e copiar como reservas.
+async function compartilharGrupo() {
+  if (!grupoAtualGRUPOS) {
+    mostrarAvisoGrupoGRUPOS("Você ainda não está em um grupo.");
+    return;
+  }
+  const base = window.location.origin + window.location.pathname;
+  const { mensagem } = mensagemConviteGRUPOS(grupoAtualGRUPOS, base);
+  if (navigator.share) {
+    try {
+      await navigator.share({
+        title: "Grupo no MMS",
+        text: mensagem
+      });
+      return;
+    } catch (erro) {
+      if (erro && erro.name === "AbortError") return;
+    }
+  }
+  window.open(
+    "https://wa.me/?text=" + encodeURIComponent(mensagem),
+    "_blank"
+  );
+}
+window.compartilharGrupo = compartilharGrupo;
+
+function convidarWhatsAppGrupo() {
+  if (!grupoAtualGRUPOS) return;
+  const base = window.location.origin + window.location.pathname;
+  const { mensagem } = mensagemConviteGRUPOS(grupoAtualGRUPOS, base);
+  window.open(
+    "https://wa.me/?text=" + encodeURIComponent(mensagem),
+    "_blank"
+  );
+}
+window.convidarWhatsAppGrupo = convidarWhatsAppGrupo;
+
+// GRUPOS itens 5, 19 e 20: um desafio só, com modelo,
+// meta quando precisa e prêmio em texto combinado.
+async function salvarDesafioGrupo() {
+  if (!usuarioAtual || !dadosUsuario?.grupoId || !grupoAtualGRUPOS) {
+    mostrarAvisoGrupoGRUPOS("Grupo não encontrado.");
+    return;
+  }
+  if (grupoAtualGRUPOS.donoUid !== usuarioAtual.uid) {
+    mostrarAvisoGrupoGRUPOS("Só o dono lança o desafio do grupo.");
+    return;
+  }
+  const modelo = document.getElementById("modeloDesafioGrupo")?.value ||
+    "maiorTotal";
+  const meta = Math.max(
+    0, numeroSeguro(document.getElementById("metaValorDesafioGrupo")?.value)
+  );
+  const premio = (document.getElementById("premioDesafioGrupo")?.value || "")
+    .trim().slice(0, 120);
+  if (modelo === "metaValor" && meta <= 0) {
+    mostrarAvisoGrupoGRUPOS("Digite a meta de valor do desafio.");
+    return;
+  }
+  const desafioSemana = {
+    modelo,
+    meta: modelo === "metaValor" ? meta : 0,
+    premio,
+    semana: chaveSemanaSEG(chaveDataLocal(new Date()))
+  };
+  try {
+    await updateDoc(doc(db, "grupos", dadosUsuario.grupoId), {
+      desafioSemana,
+      desafioTitulo: "",
+      campeonatoDescricao: "",
+      premiacao: ""
+    });
+    grupoAtualGRUPOS.desafioSemana = desafioSemana;
+    grupoAtualGRUPOS.desafioTitulo = "";
+    grupoAtualGRUPOS.campeonatoDescricao = "";
+    grupoAtualGRUPOS.premiacao = "";
+    await carregarGrupo();
+    mostrarAvisoGrupoGRUPOS("🎯 Desafio da semana lançado!");
+  } catch (erro) {
+    console.error(erro);
+    mostrarAvisoGrupoGRUPOS("Erro ao salvar o desafio.");
+  }
+}
+window.salvarDesafioGrupo = salvarDesafioGrupo;
+
+async function repetirDesafioGrupo() {
+  const anterior = grupoAtualGRUPOS && grupoAtualGRUPOS.desafioSemana;
+  if (!anterior) return;
+  const modelo = document.getElementById("modeloDesafioGrupo");
+  const meta = document.getElementById("metaValorDesafioGrupo");
+  const premio = document.getElementById("premioDesafioGrupo");
+  if (modelo) modelo.value = anterior.modelo || "maiorTotal";
+  if (meta) meta.value = anterior.meta || "";
+  if (premio) premio.value = anterior.premio || "";
+  atualizarCampoMetaDesafioGRUPOS();
+  return salvarDesafioGrupo();
+}
+window.repetirDesafioGrupo = repetirDesafioGrupo;
+
+// GRUPOS item 4: limpar eventos existia no botão, mas a
+// função não existia. Agora limpa com confirmação.
+async function removerDesafioGrupo() {
+  if (!usuarioAtual || !dadosUsuario?.grupoId || !grupoAtualGRUPOS) {
+    mostrarAvisoGrupoGRUPOS("Grupo não encontrado.");
+    return;
+  }
+  if (grupoAtualGRUPOS.donoUid !== usuarioAtual.uid) {
+    mostrarAvisoGrupoGRUPOS("Só o dono limpa o desafio do grupo.");
+    return;
+  }
+  if (!confirm("Limpar o desafio do grupo?")) return;
+  try {
+    await updateDoc(doc(db, "grupos", dadosUsuario.grupoId), {
+      desafioSemana: null,
+      desafioTitulo: "",
+      campeonatoDescricao: "",
+      premiacao: ""
+    });
+    grupoAtualGRUPOS.desafioSemana = null;
+    await carregarGrupo();
+    mostrarAvisoGrupoGRUPOS("Desafio limpo.");
+  } catch (erro) {
+    console.error(erro);
+    mostrarAvisoGrupoGRUPOS("Erro ao limpar o desafio.");
+  }
+}
+window.removerDesafioGrupo = removerDesafioGrupo;
+
+async function carregarEventosGrupo() {
+  if (grupoAtualGRUPOS) desenharDesafioGrupoGRUPOS(grupoAtualGRUPOS);
+}
+window.carregarEventosGrupo = carregarEventosGrupo;
+window.abrirGrupoHomeGRUPOS = abrirGrupoHomeGRUPOS;
+window.reconciliarGrupoGRUPOS = reconciliarGrupoGRUPOS;
+window.migrarGruposAdminGRUPOS = migrarGruposAdminGRUPOS;
 
 /* =====================================================
    G4/G6/G10: funções puras dos gastos (testáveis)
@@ -9852,6 +11153,33 @@ function atualizarAvisosHome() {
       `<button type="button" class="aviso-home" onclick="abrirGastosHomeG9()">` +
       `🔎 ${escaparHtmlG5(nomeCategoria)} esta semana está ${alertaGasto.percentualAcima}% acima do seu normal ` +
       `(${formatarMoeda(alertaGasto.atual)} contra média de ${formatarMoeda(alertaGasto.mediaSemanal)}). Vale conferir.</button>`
+    );
+  }
+
+  // GRUPOS item 15: dono avisado na Home; item 14: quem
+  // aguarda vê o estado; item 13: convite do link.
+  if (estadoGrupoGRUPOS.solicitacoesPendentes > 0) {
+    linhas.push(
+      '<button type="button" class="aviso-home" onclick="abrirGrupoHomeGRUPOS()">' +
+      "👥 " + estadoGrupoGRUPOS.solicitacoesPendentes +
+      (estadoGrupoGRUPOS.solicitacoesPendentes === 1
+        ? " motorista quer"
+        : " motoristas querem") +
+      " entrar no seu grupo. Toca para ver.</button>"
+    );
+  }
+  if (estadoGrupoGRUPOS.aguardandoGrupoNome) {
+    linhas.push(
+      '<button type="button" class="aviso-home" onclick="abrirGrupoHomeGRUPOS()">' +
+      "⏳ Solicitação aguardando o dono do grupo " +
+      escaparHtmlG5(estadoGrupoGRUPOS.aguardandoGrupoNome) +
+      ".</button>"
+    );
+  }
+  if (estadoGrupoGRUPOS.conviteCodigo && !estadoGrupoGRUPOS.grupoId) {
+    linhas.push(
+      '<button type="button" class="aviso-home" onclick="abrirGrupoHomeGRUPOS()">' +
+      "🎉 Você foi convidado para um grupo no MMS. Toca para entrar.</button>"
     );
   }
 
@@ -13268,139 +14596,6 @@ function setValorRapido(valor) {
     valorInput.value = valor;
   }
 }
-async function carregarEventosGrupo() {
-  if (!dadosUsuario?.grupoId) return;
-
-  let grupoRef =
-    doc(db, "grupos", dadosUsuario.grupoId);
-
-  let grupoSnap =
-    await getDoc(grupoRef);
-
-  if (!grupoSnap.exists()) return;
-
-  let grupo =
-    grupoSnap.data();
-
-  let titulo =
-    document.getElementById("tituloDesafioGrupo");
-
-  let descricao =
-    document.getElementById("descricaoDesafioGrupo");
-
-  let premio =
-    document.getElementById("metaDesafioGrupo");
-
-  let visual =
-    document.getElementById("visualDesafioGrupo");
-
-  if (titulo) titulo.value = grupo.desafioTitulo || "";
-  if (descricao) descricao.value = grupo.campeonatoDescricao || "";
-  if (premio) premio.value = grupo.premiacao || "";
-
-  if (visual) {
-    if (
-      grupo.desafioTitulo ||
-      grupo.campeonatoDescricao ||
-      grupo.premiacao
-    ) {
-      visual.innerHTML = `
-        <strong>🔥 Evento ativo</strong><br><br>
-
-        🎯 <strong>Desafio:</strong><br>
-        ${grupo.desafioTitulo || "Sem desafio definido"}<br><br>
-
-        🏆 <strong>Campeonato:</strong><br>
-        ${grupo.campeonatoDescricao || "Sem campeonato definido"}<br><br>
-
-        🎁 <strong>Premiação:</strong><br>
-        ${grupo.premiacao || "Sem premiação definida"}
-      `;
-    } else {
-      visual.innerHTML =
-        "Nenhum desafio ativo.";
-    }
-  }
-}
-async function salvarDesafioGrupo() {
-  if (!usuarioAtual || !dadosUsuario?.grupoId) {
-    alert("Grupo não encontrado.");
-    return;
-  }
-
-  if (dadosUsuario.papelGrupo !== "dono") {
-    alert("Apenas o dono do grupo pode editar.");
-    return;
-  }
-
-  let titulo =
-    document.getElementById("tituloDesafioGrupo").value.trim();
-
-  let campeonato =
-    document.getElementById("descricaoDesafioGrupo").value.trim();
-
-  let premiacao =
-    document.getElementById("metaDesafioGrupo").value.trim();
-
-  try {
-    await updateDoc(
-      doc(db, "grupos", dadosUsuario.grupoId),
-      {
-        desafioTitulo: titulo,
-        campeonatoDescricao: campeonato,
-        premiacao: premiacao,
-        eventosAtualizadosEm: new Date()
-      }
-    );
-
-    alert("🎯 Eventos do grupo salvos!");
-    carregarEventosGrupo();
-
-  } catch (erro) {
-    console.error(erro);
-    alert("Erro ao salvar eventos.");
-  }
-}
-
-window.salvarDesafioGrupo = salvarDesafioGrupo;
-
-function compartilharGrupo() {
-  if (!dadosUsuario || !dadosUsuario.grupoNome) {
-    alert("Você ainda não está em um grupo.");
-    return;
-  }
-
- let mensagem =
-`🏆 ENTRE PARA O NOSSO GRUPO NO MMS!
-
-🚗 Grupo:
-${dadosUsuario.grupoNome}
-
-Aqui nós acompanhamos:
-
-🥇 Ranking Financeiro
-🎯 Desafios do Grupo
-🏆 Campeonato Semanal
-🎁 Premiações
-
-📲 Como entrar:
-
-1️⃣ Abra o MMS
-2️⃣ Vá até a aba "Grupo"
-3️⃣ Pesquise por:
-
-👉 ${dadosUsuario.grupoNome}
-
-4️⃣ Clique em:
-📨 Solicitar Entrada
-
-🔥 Espero você no ranking!`;
-
-}
-
-
-window.compartilharGrupo = compartilharGrupo;
-
 function setCorridasRapidas(qtd) {
   let corridasInput = document.getElementById("corridas");
 

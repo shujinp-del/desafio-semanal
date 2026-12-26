@@ -1,12 +1,12 @@
-// COMPARACAO-FIX3: cache novo entrega a comparação sem
-// duplicar o grupo e a linha com os outros motoristas.
-const CACHE = "mms-v22";
+// GRUPOS: cache novo entrega grupo refeito (convite,
+// ranking da turma, desafio e privacidade sem e-mail).
+const CACHE = "mms-v23";
 
 const ARQUIVOS = [
   "./",
   "./index.html",
-  "./style.css?v=mms-v22",
-  "./script.js?v=mms-v22",
+  "./style.css?v=mms-v23",
+  "./script.js?v=mms-v23",
   "./manifest.json",
   "./icon-192.png",
   "./icon-512.png",

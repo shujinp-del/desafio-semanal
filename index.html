@@ -7,7 +7,7 @@
 
   <!-- TELA-FIX: versão no endereço força script e estilo novos
        juntos com este HTML, sem mistura com cache antigo. -->
-  <link rel="stylesheet" href="style.css?v=mms-v22">
+  <link rel="stylesheet" href="style.css?v=mms-v23">
   <link rel="manifest" href="manifest.json">
   <!-- VISUAL3 item 22: favicon e ícone leves, de verdade. -->
   <link rel="icon" href="favicon.ico" sizes="any">
@@ -617,6 +617,7 @@
 
     <button onclick="abrirTela('grupoTela')">
   👥 Grupo
+  <span id="seloSolicitacoesGrupo" class="grupos-selo" style="display:none;"></span>
 </button>
 
     <button class="secundario">
@@ -691,162 +692,173 @@
   <h1>👥 Grupo</h1>
 
   <p class="subtitulo">
-    Comunidade e desafios do MMS
+    Sua turma, ranking da semana e desafio
   </p>
 
-  <div class="card">
-  <h2>🏆 Meu Grupo</h2>
-
-  <strong id="nomeGrupo">
-    Sem grupo
-  </strong>
-
-  <p id="statusGrupo">
-  Você ainda não participa de um grupo.
-</p>
-
-<button id="btnSairGrupo" onclick="sairDoGrupo()" style="display:none;">
-  🚪 Sair do Grupo
-</button>
-
-<button id="btnCompartilharGrupo" onclick="compartilharGrupo()" style="display:none;">
-  📤 Compartilhar Grupo
-</button>
-
-  <input
-    id="novoGrupo"
-    placeholder="Nome do grupo"
-  >
-
-  <button onclick="criarGrupo()">
-    ＋ Criar Grupo
-  </button>
-</div>
-<hr>
-
-<h3>🔍 Encontrar Grupo</h3>
-
-<input
-  id="codigoGrupo"
-  placeholder="Código do convite"
->
-
-<button onclick="entrarGrupo()">
-  🚪 Entrar no grupo
-</button>
-
-<div id="resultadoBuscaGrupo"></div>
-
-
+  <!-- GRUPOS item 22: aviso curto dentro do app -->
+  <div id="avisoGrupo" class="grupos-aviso" style="display:none;" role="status"></div>
 
   <div class="card">
-    <h2>👥 Membros</h2>
-
-    <ul id="listaGrupo">
-      <li>Nenhum membro</li>
-    </ul>
-  </div>
-  <div class="card" id="cardSolicitacoesGrupo" style="display:none;">
-
-  <h2>🔔 Solicitações</h2>
-
-  <div id="listaSolicitacoesGrupo">
-    Nenhuma solicitação pendente.
+    <h2>🏆 Meu Grupo</h2>
+    <strong id="nomeGrupo">Sem grupo</strong>
+    <p id="statusGrupo">Você ainda não participa de um grupo.</p>
+    <p id="posicaoGrupoSemana" class="grupos-posicao"></p>
   </div>
 
-</div>
+  <!-- GRUPOS: com grupo, ranking da turma primeiro -->
+  <div id="estadoComGrupo" style="display:none;">
 
-  <div class="card" id="cardDesafioGrupo">
+    <div class="card">
+      <h2>🏆 Ranking da semana — Meu grupo</h2>
+      <ul id="rankingGrupoSemana" class="grupos-ranking"></ul>
+      <button class="secundario" id="atalhoComparacaoGeral"
+        onclick="abrirTela('graficoTela')">
+        Ver comparação geral — todos os motoristas do MMS
+      </button>
+    </div>
 
-  <h2>🎯 Eventos do Grupo</h2>
+    <div class="card" id="cardDesafioGrupo">
+      <h2>🎯 Desafio da semana do grupo</h2>
+      <div id="visualDesafioGrupo">Nenhum desafio ativo.</div>
 
-  <label>🎯 Desafio do grupo</label>
-<input
-  id="tituloDesafioGrupo"
-  placeholder="Ex: Bater R$ 2.500 na semana"
->
+      <div id="formularioDesafioGrupo" style="display:none;">
+        <label for="modeloDesafioGrupo">Modelo do desafio</label>
+        <select id="modeloDesafioGrupo"
+          onchange="atualizarCampoMetaDesafioGRUPOS()">
+          <option value="maiorTotal">Maior total da semana</option>
+          <option value="maisCorridas">Mais corridas na semana</option>
+          <option value="metaValor">Bater a meta de valor</option>
+          <option value="metaPropria">Todos baterem a própria meta</option>
+        </select>
 
-<label>🏆 Campeonato</label>
-<textarea
-  id="descricaoDesafioGrupo"
-  placeholder="Ex: Quem fizer mais corridas vence"
-></textarea>
+        <div id="campoMetaDesafioGrupo" style="display:none;">
+          <label for="metaValorDesafioGrupo">Meta de valor (R$)</label>
+          <input id="metaValorDesafioGrupo" type="number" min="0"
+            placeholder="Ex: 2500">
+        </div>
 
-<label>🎁 Premiação</label>
-<input
-  id="metaDesafioGrupo"
-  placeholder="Ex: Campeão escolhe o próximo desafio"
->
+        <label for="premioDesafioGrupo">Prêmio combinado (texto)</label>
+        <input id="premioDesafioGrupo" maxlength="120"
+          placeholder="Ex: Campeão escolhe o próximo desafio">
 
-  <div id="visualDesafioGrupo">
-    Nenhum desafio ativo.
+        <button onclick="salvarDesafioGrupo()">
+          🎯 Lançar desafio da semana
+        </button>
+        <button class="secundario" onclick="removerDesafioGrupo()">
+          Limpar desafio
+        </button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>🔑 Convidar a turma</h2>
+      <p>Código do grupo:
+        <strong id="codigoConviteGrupoTela" class="grupos-codigo">—</strong>
+      </p>
+      <button onclick="convidarWhatsAppGrupo()">
+        💬 Convidar no WhatsApp
+      </button>
+      <button class="secundario" onclick="copiarCodigoGrupo()">
+        Copiar código
+      </button>
+      <button class="secundario" id="btnCompartilharGrupo"
+        onclick="compartilharGrupo()">
+        📤 Compartilhar convite
+      </button>
+      <button class="secundario" id="btnNovoCodigoGrupo"
+        onclick="gerarNovoCodigoGrupo()" style="display:none;">
+        Gerar código novo
+      </button>
+    </div>
+
+    <div class="card" id="cardSolicitacoesGrupo" style="display:none;">
+      <h2>🔔 Solicitações para entrar</h2>
+      <div id="listaSolicitacoesGrupo">
+        Nenhuma solicitação pendente.
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>👥 Membros</h2>
+      <ul id="listaGrupo" class="grupos-membros">
+        <li>Nenhum membro</li>
+      </ul>
+    </div>
+
+    <details class="card grupos-admin">
+      <summary>⚙️ Administração do grupo</summary>
+      <button class="secundario" id="btnAlternarPublicoGrupo"
+        onclick="alternarPublicoGrupo()" style="display:none;">
+        Tornar grupo fechado
+      </button>
+      <button class="secundario" id="btnSairGrupo"
+        onclick="sairDoGrupo()">
+        🚪 Sair do grupo
+      </button>
+      <button class="secundario" id="btnApagarGrupo"
+        onclick="apagarGrupo()" style="display:none;">
+        🗑️ Apagar grupo
+      </button>
+    </details>
+
   </div>
-  <button onclick="salvarDesafioGrupo()">
-  💾 Salvar Eventos
-</button>
 
-<button onclick="removerDesafioGrupo()">
-  🗑️ Limpar Eventos
-</button>
+  <!-- GRUPOS: sem grupo, só as três portas -->
+  <div id="estadoSemGrupo">
 
-  <div id="formDesafioGrupo" style="display:none;">
+    <div class="card" id="cardConviteRecebido" style="display:none;"></div>
 
-    <label>Título do desafio</label>
-    <input
-      id="tituloDesafioGrupo"
-      placeholder="Ex: Bater R$ 2.500 na semana"
-    >
+    <div class="card" id="cardAguardandoGrupo" style="display:none;"></div>
 
-    <label>Descrição</label>
-    <textarea
-      id="descricaoDesafioGrupo"
-      placeholder="Explique o desafio do grupo"
-    ></textarea>
+    <div class="card">
+      <h2>🔑 Entrar com código</h2>
+      <p class="texto-secundario">
+        Recebeu um código tipo MMS-ABC12? Cola aqui e entra direto.
+      </p>
+      <input id="codigoGrupo" placeholder="Código do convite"
+        autocapitalize="characters">
+      <button onclick="entrarGrupo()">
+        🚪 Entrar no grupo
+      </button>
+      <div id="resultadoBuscaGrupo"></div>
+    </div>
 
-    <label>Meta do desafio</label>
-    <input
-      id="metaDesafioGrupo"
-      type="number"
-      placeholder="2500"
-    >
+    <div class="card card-explorar-grupos">
+      <h2>🌎 Explorar grupos públicos</h2>
+      <p class="texto-secundario">
+        Grupos públicos aceitam solicitação. Grupo fechado só entra com código.
+      </p>
+      <input id="buscaExplorarGrupos"
+        placeholder="Buscar por nome ou cidade"
+        oninput="desenharExplorarGRUPOS()">
+      <div id="listaExplorarGrupos">
+        <div class="esqueleto-mms" aria-label="Carregando"><span></span><span></span><span></span></div>
+      </div>
+    </div>
 
-    <button onclick="salvarDesafioGrupo()">
-      💾 Salvar Desafio
-    </button>
-
-    <button onclick="removerDesafioGrupo()">
-      🗑️ Remover Desafio
-    </button>
+    <div class="card">
+      <h2>＋ Criar meu grupo</h2>
+      <input id="novoGrupo" maxlength="60" placeholder="Nome do grupo">
+      <input id="cidadeNovoGrupo" maxlength="60"
+        placeholder="Cidade (opcional)">
+      <label for="publicoNovoGrupo">Quem descobre o grupo?</label>
+      <select id="publicoNovoGrupo">
+        <option value="fechado" selected>
+          Fechado — só entra quem tem código
+        </option>
+        <option value="publico">
+          Público — aparece no Explorar
+        </option>
+      </select>
+      <button onclick="criarGrupo()">
+        ＋ Criar grupo
+      </button>
+    </div>
 
   </div>
-
-</div>
-
-<div class="card">
-  <h2>🚀 Em breve</h2>
-
-  <p>🏆 Campeonato semanal</p>
-  <p>🎁 Premiações</p>
-  <p>＋ Convites</p>
-</div>
-
-<div class="card card-explorar-grupos">
-
-  <h2>🌎 Explorar Grupos</h2>
-
-  <p class="texto-secundario">
-    Encontre grupos disponíveis e envie uma solicitação para participar.
-  </p>
-
-  <div id="listaExplorarGrupos">
-    <div class="esqueleto-mms" aria-label="Carregando"><span></span><span></span><span></span></div>
-  </div>
-
-</div>
 
 </section>
 
- 
 <section id="gastosTela" class="tela">
 
   <h1>💰 Gastos</h1>
@@ -1485,6 +1497,7 @@
 <section id="conquistasTela" class="tela">
 
 <h1>🏆 Hall da Fama</h1>
+<p class="subtitulo" id="escopoHallFama">Geral — todos os motoristas do MMS</p>
 
 <p class="subtitulo">
 Sua coleção de medalhas e pódios conquistados no MMS.
@@ -1868,6 +1881,7 @@ Sua coleção de medalhas e pódios conquistados no MMS.
 
       <div class="card">
         <h2>🎯 Ranking de Metas</h2>
+        <p class="texto-secundario" id="escopoRankingMetas">Geral — todos os motoristas do MMS</p>
         <ul id="rankingMetas"></ul>
       </div>
     </section>
@@ -2233,7 +2247,7 @@ Sua coleção de medalhas e pódios conquistados no MMS.
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <script type="module" src="script.js?v=mms-v22"></script>
+  <script type="module" src="script.js?v=mms-v23"></script>
 
 </body>
 </html>
