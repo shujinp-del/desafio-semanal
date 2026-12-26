@@ -1,13 +1,12 @@
-// ENXUGAR-FIX: cache novo entrega a correção dos gráficos
-// (linha e pizza voltam; reserva em barras não trava mais
-// o redesenho e o Chart.js pré-carrega após o login).
-const CACHE = "mms-v25";
+// TURNOS-VISUAL: cache novo entrega o bloco de turnos
+// enquadrado no cartão (só visual, sem mudar cálculo).
+const CACHE = "mms-v27";
 
 const ARQUIVOS = [
   "./",
   "./index.html",
-  "./style.css?v=mms-v25",
-  "./script.js?v=mms-v25",
+  "./style.css?v=mms-v27",
+  "./script.js?v=mms-v27",
   "./manifest.json",
   "./icon-192.png",
   "./icon-512.png",

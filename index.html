@@ -7,7 +7,7 @@
 
   <!-- TELA-FIX: versão no endereço força script e estilo novos
        juntos com este HTML, sem mistura com cache antigo. -->
-  <link rel="stylesheet" href="style.css?v=mms-v25">
+  <link rel="stylesheet" href="style.css?v=mms-v27">
   <link rel="manifest" href="manifest.json">
   <!-- VISUAL3 item 22: favicon e ícone leves, de verdade. -->
   <link rel="icon" href="favicon.ico" sizes="any">
@@ -539,14 +539,15 @@
 
         <input type="date" id="data">
 
-        <!-- C13: horários opcionais para calcular o ganho por hora -->
-        <p>⏰ Que horas você começou e terminou o dia? (opcional, para ver seu ganho por hora)</p>
-        <label>Começou às
-          <input type="time" id="horaInicioDia">
-        </label>
-        <label>Terminou às
-          <input type="time" id="horaTerminoDia">
-        </label>
+        <!-- TURNOS-VISUAL: bloco contido e alinhado; turnos
+             opcionais, pausa fora do ganho por hora -->
+        <div class="turnos-bloco">
+          <p class="turnos-explicacao">⏰ <strong>Seus turnos hoje</strong> (opcional). Parou e voltou? Adicione outro turno — a pausa não conta.</p>
+          <div id="turnosDiaLista" class="turnos-lista"></div>
+          <button type="button" class="secundario turnos-adicionar"
+            onclick="adicionarTurnoTURNOS()">＋ Adicionar outro turno</button>
+          <p id="turnosDiaResumo" class="turnos-resumo"></p>
+        </div>
 
         <button id="botaoSalvarCorrida" onclick="adicionar()">
   Adicionar corrida
@@ -2245,7 +2246,7 @@ Sua coleção de medalhas e pódios conquistados no MMS.
 
   <!-- ENXUGAR-FIX: Chart.js pré-carrega em segundo plano após o login;
        abrir a tela Gráfico (versão fixa, no script.js). -->
-  <script type="module" src="script.js?v=mms-v25"></script>
+  <script type="module" src="script.js?v=mms-v27"></script>
 
 </body>
 </html>

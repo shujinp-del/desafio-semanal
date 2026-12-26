@@ -370,38 +370,208 @@ function horasTrabalhadas(inicio, termino) {
   return minutos / 60;
 }
 
-// C13: média de ganho por hora ponderada pelas horas.
-// Agrupa por dia: soma os ganhos do dia e usa as horas uma vez só,
-// mesmo se o motorista lançar Uber e 99 separados no mesmo dia.
+// TURNOS: um lançamento do dia pode ter vários turnos
+// (trabalhou, parou, voltou). O valor continua um só: o
+// total do dia. As horas somam só os turnos — a pausa não
+// conta — e o ganho por hora é valor total ÷ horas dos
+// turnos. Sem turno, nada muda. Lançamento antigo, com um
+// começo/fim só (horaInicioDia/horaTerminoDia), vira um
+// turno único automaticamente.
+
+// TURNOS: intervalos de uma lista de turnos em minutos.
+// Término menor que o começo = virou a meia-noite.
+function intervalosTurnosTURNOS(turnos) {
+  const intervalos = [];
+  for (const turno of turnos || []) {
+    const comeco = minutosDoHorario(turno && turno.inicio);
+    const fimBruto = minutosDoHorario(turno && turno.termino);
+    if (comeco === null || fimBruto === null) return null;
+    let fim = fimBruto;
+    if (fim < comeco) fim += 24 * 60;
+    if (fim <= comeco) return null;
+    intervalos.push({ inicio: comeco, fim, turno });
+  }
+  return intervalos.sort((a, b) => a.inicio - b.inicio);
+}
+
+// TURNOS: dois turnos se sobrepõem? Compara também com
+// deslocamento de um dia, para turno que vira a noite
+// (22h às 2h) não aceitar outro de 1h às 3h no mesmo dia.
+function turnosSobrepostosTURNOS(intervalos) {
+  for (let a = 0; a < intervalos.length; a++) {
+    for (let b = a + 1; b < intervalos.length; b++) {
+      for (const deslocamento of [-24 * 60, 0, 24 * 60]) {
+        const inicioB = intervalos[b].inicio + deslocamento;
+        const fimB = intervalos[b].fim + deslocamento;
+        if (inicioB < intervalos[a].fim && intervalos[a].inicio < fimB) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+// TURNOS: valida a lista vinda do formulário ou de um
+// lançamento salvo. Linha totalmente vazia é ignorada;
+// linha pela metade é erro. Devolve turnos ordenados,
+// horas totais (só turnos, sem pausa) ou a mensagem.
+function validarTurnosTURNOS(lista) {
+  const preenchidos = (lista || []).filter(
+    turno => turno && (turno.inicio || turno.termino)
+  );
+  if (!preenchidos.length) {
+    return { ok: true, turnos: [], horas: null, erro: "" };
+  }
+  if (preenchidos.some(turno => !turno.inicio || !turno.termino)) {
+    return {
+      ok: false, turnos: [], horas: null,
+      erro: "Confira os turnos: cada turno precisa de começo e término"
+    };
+  }
+  const intervalos = intervalosTurnosTURNOS(preenchidos);
+  if (!intervalos) {
+    return {
+      ok: false, turnos: [], horas: null,
+      erro: "Confira os horários dos turnos"
+    };
+  }
+  const minutos = intervalos.reduce(
+    (soma, intervalo) => soma + (intervalo.fim - intervalo.inicio), 0
+  );
+  if (minutos <= 0 || minutos > 16 * 60) {
+    return {
+      ok: false, turnos: [], horas: null,
+      erro: "Confira os turnos: o total trabalhado precisa ser de até 16 horas"
+    };
+  }
+  if (turnosSobrepostosTURNOS(intervalos)) {
+    return {
+      ok: false, turnos: [], horas: null,
+      erro: "Confira os turnos: dois turnos estão no mesmo horário"
+    };
+  }
+  return {
+    ok: true,
+    turnos: intervalos.map(intervalo => ({
+      inicio: intervalo.turno.inicio,
+      termino: intervalo.turno.termino
+    })),
+    horas: minutos / 60,
+    erro: ""
+  };
+}
+
+// TURNOS: turnos de um lançamento salvo. Novo usa
+// turnosDia; antigo, com começo/fim únicos, vira um turno.
+function turnosDoLancamentoTURNOS(item) {
+  if (!item) return [];
+  if (Array.isArray(item.turnosDia) && item.turnosDia.length) {
+    const validacao = validarTurnosTURNOS(item.turnosDia);
+    return validacao.ok ? validacao.turnos : [];
+  }
+  if (item.horaInicioDia && item.horaTerminoDia) {
+    const validacao = validarTurnosTURNOS([{
+      inicio: item.horaInicioDia,
+      termino: item.horaTerminoDia
+    }]);
+    return validacao.ok ? validacao.turnos : [];
+  }
+  return [];
+}
+
+// TURNOS: horas trabalhadas de um lançamento (só turnos).
+function horasTurnosTURNOS(item) {
+  const turnos = turnosDoLancamentoTURNOS(item);
+  if (!turnos.length) return null;
+  const validacao = validarTurnosTURNOS(turnos);
+  return validacao.ok ? validacao.horas : null;
+}
+
+// TURNOS: começo do primeiro turno, em minutos, para a
+// inteligência de faixa de horário.
+function primeiroInicioTurnosTURNOS(item) {
+  const turnos = turnosDoLancamentoTURNOS(item);
+  if (!turnos.length) return null;
+  return minutosDoHorario(turnos[0].inicio);
+}
+
+// TURNOS: horas de um dia com vários lançamentos (Uber e
+// 99 separados). Junta os intervalos e conta a união uma
+// vez só: turno repetido nos dois não dobra, turnos em
+// horários diferentes somam.
+function horasDoDiaTURNOS(itens) {
+  const todos = [];
+  for (const item of itens || []) {
+    todos.push(...turnosDoLancamentoTURNOS(item));
+  }
+  if (!todos.length) return null;
+  const intervalos = intervalosTurnosTURNOS(todos);
+  if (!intervalos) return null;
+  // União dos intervalos, também olhando a virada da noite.
+  const expandidos = [];
+  for (const intervalo of intervalos) {
+    expandidos.push(intervalo);
+    if (intervalo.fim > 24 * 60) {
+      expandidos.push({
+        inicio: intervalo.inicio - 24 * 60,
+        fim: intervalo.fim - 24 * 60
+      });
+    }
+  }
+  expandidos.sort((a, b) => a.inicio - b.inicio);
+  let minutos = 0;
+  let atual = null;
+  for (const intervalo of expandidos) {
+    if (!atual) {
+      atual = { ...intervalo };
+    } else if (intervalo.inicio <= atual.fim) {
+      atual.fim = Math.max(atual.fim, intervalo.fim);
+    } else {
+      minutos += atual.fim - atual.inicio;
+      atual = { ...intervalo };
+    }
+  }
+  if (atual) minutos += atual.fim - atual.inicio;
+  if (minutos <= 0 || minutos > 24 * 60) return null;
+  return minutos / 60;
+}
+
+// TURNOS: média de ganho por hora ponderada pelas horas.
+// Agrupa por dia: soma os ganhos do dia e usa as horas dos
+// turnos uma vez só, mesmo com Uber e 99 separados.
 function ganhoPorHoraMedio(lancamentos) {
   const porDia = {};
   for (const item of lancamentos || []) {
     if (!item || !item.data) continue;
-    if (!porDia[item.data]) porDia[item.data] = { total: 0, horas: null };
-    porDia[item.data].total += numeroSeguro(item.valor);
-    const horas = horasTrabalhadas(item.horaInicioDia, item.horaTerminoDia);
-    if (horas !== null) {
-      porDia[item.data].horas = Math.max(porDia[item.data].horas || 0, horas);
-    }
+    if (!porDia[item.data]) porDia[item.data] = [];
+    porDia[item.data].push(item);
   }
   let totalGanhos = 0;
   let totalHoras = 0;
-  for (const dia of Object.values(porDia)) {
-    if (dia.horas) {
-      totalGanhos += dia.total;
-      totalHoras += dia.horas;
+  for (const itensDia of Object.values(porDia)) {
+    const horas = horasDoDiaTURNOS(itensDia);
+    if (horas) {
+      totalGanhos += itensDia.reduce(
+        (soma, item) => soma + numeroSeguro(item.valor), 0
+      );
+      totalHoras += horas;
     }
   }
   if (totalHoras <= 0) return null;
   return totalGanhos / totalHoras;
 }
 
-// C13: linha do histórico quando o lançamento tem horário.
+// TURNOS: linha do histórico com os turnos do lançamento.
 function linhaGanhoPorHora(item) {
-  const horas = horasTrabalhadas(item?.horaInicioDia, item?.horaTerminoDia);
-  if (horas === null) return "";
+  const turnos = turnosDoLancamentoTURNOS(item);
+  const horas = horasTurnosTURNOS(item);
+  if (!turnos.length || horas === null) return "";
   const porHora = numeroSeguro(item.valor) / horas;
-  return `<div>⏰ ${item.horaInicioDia} às ${item.horaTerminoDia} (${horas.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}h) • ${formatarMoeda(porHora)}/h</div>`;
+  const textoTurnos = turnos
+    .map(turno => `${turno.inicio} às ${turno.termino}`)
+    .join(" • ");
+  return `<div>⏰ ${textoTurnos} (${horas.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}h) • ${formatarMoeda(porHora)}/h</div>`;
 }
 
 // B12: chave de data no fuso local (Brasil), não em UTC.
@@ -875,9 +1045,10 @@ const NOMES_DIAS_INTEL = {
   7: "domingo"
 };
 
-// INTEL: agrupa lançamentos por dia. Horas do dia usam o maior
-// intervalo lançado naquele dia (Uber e 99 no mesmo dia com um
-// horário só não contam as horas duas vezes).
+// INTEL: agrupa lançamentos por dia. TURNOS: horas do dia
+// são a união dos turnos lançados (Uber e 99 no mesmo dia
+// com o mesmo turno não contam duas vezes; turnos em
+// horários diferentes somam, pausa fora).
 function agruparDiasINTEL(lancamentos) {
   const porDia = {};
   for (const item of lancamentos || []) {
@@ -894,17 +1065,20 @@ function agruparDiasINTEL(lancamentos) {
     const dia = porDia[item.data];
     dia.total += numeroSeguro(item.valor);
     dia.corridas += Math.max(0, Math.round(numeroSeguro(item.corridas)));
-    const horas = horasTrabalhadas(item.horaInicioDia, item.horaTerminoDia);
-    if (horas !== null) {
-      dia.horas = Math.max(dia.horas || 0, horas);
-      const inicio = minutosDoHorario(item.horaInicioDia);
-      if (inicio !== null) {
-        dia.inicioMinutos =
-          dia.inicioMinutos === null
-            ? inicio
-            : Math.min(dia.inicioMinutos, inicio);
-      }
+    if (!dia.itens) dia.itens = [];
+    dia.itens.push(item);
+    // TURNOS: faixa de horário pelo começo do primeiro turno.
+    const inicio = primeiroInicioTurnosTURNOS(item);
+    if (inicio !== null) {
+      dia.inicioMinutos =
+        dia.inicioMinutos === null
+          ? inicio
+          : Math.min(dia.inicioMinutos, inicio);
     }
+  }
+  for (const dia of Object.values(porDia)) {
+    dia.horas = horasDoDiaTURNOS(dia.itens);
+    delete dia.itens;
   }
   return Object.values(porDia).sort((a, b) => a.data.localeCompare(b.data));
 }
@@ -1201,11 +1375,8 @@ function rendimentoOrigensINTEL(lancamentos, hoje) {
     grupo.dias.add(item.data);
   }
   for (const [dataTexto, itensDia] of Object.entries(porDia)) {
-    let horasDia = null;
-    for (const item of itensDia) {
-      const horas = horasTrabalhadas(item.horaInicioDia, item.horaTerminoDia);
-      if (horas !== null) horasDia = Math.max(horasDia || 0, horas);
-    }
+    // TURNOS: horas do dia pela união dos turnos.
+    const horasDia = horasDoDiaTURNOS(itensDia);
     if (!horasDia) continue;
     const totalDia = itensDia.reduce(
       (soma, item) => soma + numeroSeguro(item.valor),
@@ -1957,18 +2128,22 @@ async function adicionar() {
   let data =
     document.getElementById("data").value;
 
-  // C13: horários do dia, opcionais. Só um preenchido não salva horário.
-  let horaInicioDia =
-    document.getElementById("horaInicioDia")?.value || "";
-  let horaTerminoDia =
-    document.getElementById("horaTerminoDia")?.value || "";
-  if (!horaInicioDia || !horaTerminoDia) {
-    horaInicioDia = "";
-    horaTerminoDia = "";
-  } else if (horasTrabalhadas(horaInicioDia, horaTerminoDia) === null) {
-    alert("Confira os horários: o dia precisa ter até 16 horas entre começo e término");
+  // TURNOS: turnos do dia, opcionais. Um valor só no
+  // lançamento; as horas somam só os turnos, sem a pausa.
+  const validacaoTurnos = validarTurnosTURNOS(
+    lerTurnosFormularioTURNOS()
+  );
+  if (!validacaoTurnos.ok) {
+    alert(validacaoTurnos.erro);
     return;
   }
+  const turnosDia = validacaoTurnos.turnos;
+  // TURNOS: começo/fim antigos guardam o primeiro começo e
+  // o último término, para versão antiga do app não quebrar.
+  const horaInicioDia = turnosDia.length ? turnosDia[0].inicio : "";
+  const horaTerminoDia = turnosDia.length
+    ? turnosDia[turnosDia.length - 1].termino
+    : "";
 
   if (valor <= 0 || !data) {
     alert("Preencha valor e data");
@@ -1991,6 +2166,7 @@ async function adicionar() {
         origem,
         horaInicioDia,
         horaTerminoDia,
+        turnosDia,
         uid: usuarioAtual.uid,
         email: usuarioAtual.email
       });
@@ -2006,6 +2182,7 @@ async function adicionar() {
         origem,
         horaInicioDia,
         horaTerminoDia,
+        turnosDia,
         uid: usuarioAtual.uid,
         email: usuarioAtual.email,
         criadoEm: new Date().toISOString()
@@ -2028,11 +2205,9 @@ function editarCorrida(id) {
   document.getElementById("corridas").value = corrida.corridas || 0;
   document.getElementById("origem").value = corrida.origem || "Uber";
   document.getElementById("data").value = corrida.data;
-  // C13: lançamentos antigos não têm horário, campo fica vazio.
-  let campoInicio = document.getElementById("horaInicioDia");
-  let campoTermino = document.getElementById("horaTerminoDia");
-  if (campoInicio) campoInicio.value = corrida.horaInicioDia || "";
-  if (campoTermino) campoTermino.value = corrida.horaTerminoDia || "";
+  // TURNOS: edição carrega os turnos salvos; lançamento
+  // antigo de um turno só e sem horário também funcionam.
+  desenharTurnosFormularioTURNOS(turnosDoLancamentoTURNOS(corrida));
 
   editandoId = id;
   let botaoSalvarCorrida =
@@ -7268,14 +7443,85 @@ function atualizarGraficoLinha() {
 
 }
 
+// TURNOS: formulário de turnos do lançamento. Cada linha é
+// um turno (começou/terminou); botão adiciona outro e cada
+// linha além da primeira pode ser removida. O resumo mostra
+// o total trabalhado ao vivo, sem contar a pausa.
+function desenharTurnosFormularioTURNOS(turnos) {
+  const lista = document.getElementById("turnosDiaLista");
+  if (!lista) return;
+  const linhas = turnos && turnos.length ? turnos : [{ inicio: "", termino: "" }];
+  // TURNOS-VISUAL: só o desenho da linha muda (cabeçalho com
+  // remover discreto e horários lado a lado); classes, valores
+  // e cliques continuam os mesmos.
+  lista.innerHTML = linhas.map((turno, indice) => `
+    <div class="turnos-linha">
+      <div class="turnos-cabecalho">
+        <span class="turnos-rotulo">Turno ${indice + 1}</span>
+        ${linhas.length > 1
+          ? `<button type="button" class="secundario turnos-remover"
+               onclick="removerTurnoTURNOS(${indice})">Remover</button>`
+          : ""}
+      </div>
+      <div class="turnos-horarios">
+        <label class="turnos-campo"><span>Começou às</span>
+          <input type="time" class="turno-inicio" value="${turno.inicio || ""}"
+            oninput="atualizarResumoTurnosTURNOS()">
+        </label>
+        <label class="turnos-campo"><span>Terminou às</span>
+          <input type="time" class="turno-termino" value="${turno.termino || ""}"
+            oninput="atualizarResumoTurnosTURNOS()">
+        </label>
+      </div>
+    </div>`).join("");
+  atualizarResumoTurnosTURNOS();
+}
+
+function lerTurnosFormularioTURNOS() {
+  const inicios = document.querySelectorAll(".turno-inicio");
+  const terminos = document.querySelectorAll(".turno-termino");
+  const turnos = [];
+  inicios.forEach((campo, indice) => {
+    turnos.push({
+      inicio: campo.value || "",
+      termino: (terminos[indice] && terminos[indice].value) || ""
+    });
+  });
+  return turnos;
+}
+
+function adicionarTurnoTURNOS() {
+  const atuais = lerTurnosFormularioTURNOS();
+  atuais.push({ inicio: "", termino: "" });
+  desenharTurnosFormularioTURNOS(atuais);
+}
+
+function removerTurnoTURNOS(indice) {
+  const atuais = lerTurnosFormularioTURNOS();
+  atuais.splice(indice, 1);
+  desenharTurnosFormularioTURNOS(atuais);
+}
+
+function atualizarResumoTurnosTURNOS() {
+  const resumo = document.getElementById("turnosDiaResumo");
+  if (!resumo) return;
+  const validacao = validarTurnosTURNOS(lerTurnosFormularioTURNOS());
+  if (!validacao.ok) {
+    resumo.textContent = validacao.erro;
+  } else if (validacao.horas === null) {
+    resumo.textContent =
+      "Sem turno, o lançamento salva normal, só sem ganho por hora.";
+  } else {
+    resumo.textContent =
+      `Total trabalhado: ${validacao.horas.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}h (pausa não conta)`;
+  }
+}
+
 function limparCampos() {
   document.getElementById("valor").value = "";
   document.getElementById("corridas").value = "";
-  // C13: limpa os horários opcionais do dia.
-  let campoInicio = document.getElementById("horaInicioDia");
-  let campoTermino = document.getElementById("horaTerminoDia");
-  if (campoInicio) campoInicio.value = "";
-  if (campoTermino) campoTermino.value = "";
+  // TURNOS: volta para um turno vazio.
+  desenharTurnosFormularioTURNOS([]);
   let agora = new Date();
 
 document.getElementById("data").value =
@@ -14629,6 +14875,12 @@ window.entrar = entrar;
 window.cadastrar = cadastrar;
 window.sair = sair;
 window.adicionar = adicionar;
+// TURNOS: botões do formulário de turnos.
+window.adicionarTurnoTURNOS = adicionarTurnoTURNOS;
+window.removerTurnoTURNOS = removerTurnoTURNOS;
+window.atualizarResumoTurnosTURNOS = atualizarResumoTurnosTURNOS;
+// TURNOS: formulário começa com um turno vazio.
+desenharTurnosFormularioTURNOS([]);
 window.abrirTela = abrirTela;
 window.resetSemana = resetSemana;
 window.excluirCorrida = excluirCorrida;
