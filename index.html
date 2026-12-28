@@ -7,7 +7,7 @@
 
   <!-- TELA-FIX: versão no endereço força script e estilo novos
        juntos com este HTML, sem mistura com cache antigo. -->
-  <link rel="stylesheet" href="style.css?v=mms-v27">
+  <link rel="stylesheet" href="style.css?v=mms-v28">
   <link rel="manifest" href="manifest.json">
   <!-- VISUAL3 item 22: favicon e ícone leves, de verdade. -->
   <link rel="icon" href="favicon.ico" sizes="any">
@@ -655,6 +655,33 @@
       🔄 Rodar migrações de novo
     </button>
   </div>
+</section>
+<!-- ADMIN-FIX (28/12/2026): a tela adminTela faltava no HTML;
+     o botão abria uma tela inexistente e ficava tudo vazio.
+     Seção recriada com a lista que atualizarAdmin() preenche. -->
+<section id="adminTela" class="tela">
+  <h1>👑 Painel Admin</h1>
+
+  <p class="subtitulo">
+    Aprove motoristas aguardando acesso ao MMS
+  </p>
+
+  <div class="card">
+    <h2>👥 Usuários</h2>
+    <p class="subtitulo">
+      Quem está pendente aparece primeiro.
+    </p>
+    <ul id="listaAdminUsuarios" class="lista-admin-usuarios">
+      <li>Carregando usuários...</li>
+    </ul>
+    <button class="secundario" onclick="atualizarAdmin()">
+      🔄 Atualizar lista
+    </button>
+  </div>
+
+  <button class="secundario" onclick="abrirTela('maisTela')">
+    ← Voltar para Mais
+  </button>
 </section>
 <section id="contaTela" class="tela">
   <h1>👤 Minha Conta</h1>
@@ -2246,7 +2273,7 @@ Sua coleção de medalhas e pódios conquistados no MMS.
 
   <!-- ENXUGAR-FIX: Chart.js pré-carrega em segundo plano após o login;
        abrir a tela Gráfico (versão fixa, no script.js). -->
-  <script type="module" src="script.js?v=mms-v27"></script>
+  <script type="module" src="script.js?v=mms-v28"></script>
 
 </body>
 </html>

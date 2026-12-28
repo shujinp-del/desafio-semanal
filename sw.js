@@ -1,12 +1,11 @@
-// TURNOS-VISUAL: cache novo entrega o bloco de turnos
-// enquadrado no cartão (só visual, sem mudar cálculo).
-const CACHE = "mms-v27";
+// ADMIN-FIX: cache novo entrega a tela adminTela recriada.
+const CACHE = "mms-v28";
 
 const ARQUIVOS = [
   "./",
   "./index.html",
-  "./style.css?v=mms-v27",
-  "./script.js?v=mms-v27",
+  "./style.css?v=mms-v28",
+  "./script.js?v=mms-v28",
   "./manifest.json",
   "./icon-192.png",
   "./icon-512.png",

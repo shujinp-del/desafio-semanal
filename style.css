@@ -9251,3 +9251,9 @@ html, body { overflow-x: hidden; overflow-x: clip; }
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ADMIN-FIX (28/12/2026): lista do painel admin legível
+   no celular, sem estourar o cartão. */
+.lista-admin-usuarios { list-style:none; padding:0; margin:0 0 12px; }
+.lista-admin-usuarios li { padding:12px 0; border-bottom:1px solid rgba(255,255,255,.12); overflow-wrap:anywhere; }
+.lista-admin-usuarios button { margin:4px 4px 0 0; }

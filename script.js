@@ -2728,6 +2728,9 @@ function atualizarFechamentoMensal() {
 }
 
 async function atualizarAdmin() {
+  // ADMIN-FIX (28/12/2026): lista com pendentes primeiro e
+  // erro visível na tela (antes, se a leitura falhasse, a
+  // lista ficava vazia sem explicação).
   let lista = document.getElementById("listaAdminUsuarios");
 
   if (!lista) return;
@@ -2737,29 +2740,53 @@ async function atualizarAdmin() {
     return;
   }
 
-  lista.innerHTML = "";
+  lista.innerHTML = "<li>Carregando usuários...</li>";
 
-  let usuariosSnap = await getDocs(collection(db, "usuarios"));
+  try {
+    let usuariosSnap = await getDocs(collection(db, "usuarios"));
+    let usuarios = [];
 
-  usuariosSnap.forEach(docSnap => {
-    let usuario = docSnap.data();
-    let id = docSnap.id;
+    usuariosSnap.forEach(docSnap => {
+      usuarios.push({ id: docSnap.id, ...docSnap.data() });
+    });
 
-    lista.innerHTML += `
-      <li>
-        <div class="posicao">👤 ${usuario.email || "sem email"}</div>
-        <br>
-        <div>Status: <strong>${usuario.status}</strong></div>
-        <div>Papel: <strong>${usuario.papel}</strong></div>
-        <br>
-        <button onclick="aprovarUsuario('${id}')">✅ Aprovar</button>
-        <button onclick="bloquearUsuario('${id}')">🚫 Bloquear</button>
-        <button onclick="tornarAdmin('${id}')">👑 Tornar admin</button>
-        <button onclick="removerAdmin('${id}')">⬇️ Remover admin</button>
-        <button onclick="excluirConta('${id}', '${usuario.email}')">🗑️ Excluir conta</button>
-      </li>
-    `;
-  });
+    usuarios.sort((a, b) =>
+      (a.status === "pendente" ? 0 : 1) -
+      (b.status === "pendente" ? 0 : 1)
+    );
+
+    if (!usuarios.length) {
+      lista.innerHTML = "<li>Nenhum usuário cadastrado.</li>";
+      return;
+    }
+
+    lista.innerHTML = "";
+
+    usuarios.forEach(usuario => {
+      let id = usuario.id;
+
+      lista.innerHTML += `
+        <li>
+          <div class="posicao">👤 ${usuario.nomeExibicao || usuario.email || "sem email"}</div>
+          <br>
+          <div>📧 ${usuario.email || "sem email"}</div>
+          <div>Status: <strong>${usuario.status || "-"}</strong></div>
+          <div>Papel: <strong>${usuario.papel || "-"}</strong></div>
+          <br>
+          <button onclick="aprovarUsuario('${id}')">✅ Aprovar</button>
+          <button onclick="bloquearUsuario('${id}')">🚫 Bloquear</button>
+          <button onclick="tornarAdmin('${id}')">👑 Tornar admin</button>
+          <button onclick="removerAdmin('${id}')">⬇️ Remover admin</button>
+          <button onclick="excluirConta('${id}', '${usuario.email || ""}')">🗑️ Excluir conta</button>
+        </li>
+      `;
+    });
+  } catch (erro) {
+    console.error("ADMIN-FIX: falha ao listar usuários", erro);
+    lista.innerHTML =
+      "<li>⚠️ Não consegui carregar os usuários. " +
+      "Confira a conexão e toque em Atualizar lista.</li>";
+  }
 }
 async function removerAdmin(id) {
   if (!confirm("Deseja remover o acesso admin deste usuário?")) {
@@ -14886,6 +14913,7 @@ window.resetSemana = resetSemana;
 window.excluirCorrida = excluirCorrida;
 window.editarCorrida = editarCorrida;
 window.aprovarUsuario = aprovarUsuario;
+window.atualizarAdmin = atualizarAdmin; // ADMIN-FIX: botão Atualizar lista
 window.bloquearUsuario = bloquearUsuario;
 window.tornarAdmin = tornarAdmin;
 window.salvarMeta = salvarMeta;
