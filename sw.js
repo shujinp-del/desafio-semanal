@@ -1,11 +1,12 @@
-// ADMIN-FIX: cache novo entrega a tela adminTela recriada.
-const CACHE = "mms-v28";
+// ADICIONAR-GRUPO: cache novo entrega a tela de adicionar
+// motorista aprovado direto ao grupo.
+const CACHE = "mms-v29";
 
 const ARQUIVOS = [
   "./",
   "./index.html",
-  "./style.css?v=mms-v28",
-  "./script.js?v=mms-v28",
+  "./style.css?v=mms-v29",
+  "./script.js?v=mms-v29",
   "./manifest.json",
   "./icon-192.png",
   "./icon-512.png",

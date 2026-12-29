@@ -7,7 +7,7 @@
 
   <!-- TELA-FIX: versão no endereço força script e estilo novos
        juntos com este HTML, sem mistura com cache antigo. -->
-  <link rel="stylesheet" href="style.css?v=mms-v28">
+  <link rel="stylesheet" href="style.css?v=mms-v29">
   <link rel="manifest" href="manifest.json">
   <!-- VISUAL3 item 22: favicon e ícone leves, de verdade. -->
   <link rel="icon" href="favicon.ico" sizes="any">
@@ -817,6 +817,12 @@
       <ul id="listaGrupo" class="grupos-membros">
         <li>Nenhum membro</li>
       </ul>
+      <!-- ADICIONAR-GRUPO (28/12/2026): dono/admin adiciona
+           motorista já aprovado direto da lista. -->
+      <button id="btnAdicionarMotoristaGrupo"
+        onclick="abrirAdicionarGrupo()" style="display:none;">
+        ➕ Adicionar motorista
+      </button>
     </div>
 
     <details class="card grupos-admin">
@@ -891,6 +897,43 @@
 
   </div>
 
+</section>
+
+<!-- ADICIONAR-GRUPO (28/12/2026): tela aprovada por Andre.
+     Lista vem do rankingPublico (nome e total da semana,
+     sem e-mail). Quem já está no grupo aparece marcado;
+     quem está em outro grupo não pode ser puxado. -->
+<section id="adicionarGrupoTela" class="tela">
+  <h1>➕ Adicionar ao grupo</h1>
+
+  <p class="subtitulo" id="subtituloAdicionarGrupo">
+    Motoristas já aprovados no MMS
+  </p>
+
+  <div id="avisoAdicionarGrupo" class="grupos-aviso"
+    style="display:none;" role="status"></div>
+
+  <div class="card adicionar-grupo">
+    <label for="buscaAdicionarGrupo">Buscar motorista</label>
+    <input id="buscaAdicionarGrupo"
+      placeholder="Buscar motorista"
+      oninput="desenharAdicionarGrupoGRUPOS()">
+    <div id="listaAdicionarGrupo">
+      <p>Carregando motoristas...</p>
+    </div>
+    <p class="texto-secundario">
+      Quem você adicionar entra no grupo ao abrir o MMS.
+      Motorista que já está em outro grupo precisa sair
+      dele primeiro.
+    </p>
+  </div>
+
+  <button onclick="abrirTela('grupoTela')">
+    ✅ Concluir
+  </button>
+  <button class="secundario" onclick="abrirTela('grupoTela')">
+    ← Voltar para o grupo
+  </button>
 </section>
 
 <section id="gastosTela" class="tela">
@@ -2273,7 +2316,7 @@ Sua coleção de medalhas e pódios conquistados no MMS.
 
   <!-- ENXUGAR-FIX: Chart.js pré-carrega em segundo plano após o login;
        abrir a tela Gráfico (versão fixa, no script.js). -->
-  <script type="module" src="script.js?v=mms-v28"></script>
+  <script type="module" src="script.js?v=mms-v29"></script>
 
 </body>
 </html>

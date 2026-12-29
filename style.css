@@ -9257,3 +9257,80 @@ html, body { overflow-x: hidden; overflow-x: clip; }
 .lista-admin-usuarios { list-style:none; padding:0; margin:0 0 12px; }
 .lista-admin-usuarios li { padding:12px 0; border-bottom:1px solid rgba(255,255,255,.12); overflow-wrap:anywhere; }
 .lista-admin-usuarios button { margin:4px 4px 0 0; }
+
+/* ADICIONAR-GRUPO (28/12/2026): lista de motoristas
+   aprovados para adicionar ao grupo, no desenho aprovado:
+   busca, avatar com iniciais, nome/total da semana, botão
+   laranja Adicionar e check verde de quem já está. Tudo
+   com border-box e largura contida para o celular. */
+.adicionar-grupo,
+.adicionar-grupo *,
+.adicionar-grupo *::before,
+.adicionar-grupo *::after {
+  box-sizing: border-box;
+}
+.adicionar-grupo {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+.adicionar-grupo input {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+.adicionar-grupo-linha {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, .08);
+}
+.adicionar-grupo-avatar {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #ff9d00, #ff6700);
+  color: #fff;
+  font-weight: 900;
+}
+.adicionar-grupo-nome {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 700;
+}
+.adicionar-grupo-nome small {
+  display: block;
+  color: #b8b8b8;
+  font-weight: 400;
+}
+.adicionar-grupo-btn {
+  width: auto;
+  flex: 0 0 auto;
+  min-height: 44px;
+  margin: 0;
+  padding: 10px 16px;
+}
+.adicionar-grupo-ja {
+  flex: 0 0 auto;
+  color: #4ade80;
+  font-weight: 800;
+  text-align: right;
+}
+.adicionar-grupo-outro {
+  flex: 0 0 auto;
+  color: #b8b8b8;
+  font-weight: 700;
+  text-align: right;
+}
+@media (max-width: 340px) {
+  .adicionar-grupo-linha { flex-wrap: wrap; }
+  .adicionar-grupo-btn,
+  .adicionar-grupo-ja,
+  .adicionar-grupo-outro { margin-left: 58px; }
+}

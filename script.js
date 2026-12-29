@@ -1891,6 +1891,8 @@ function atualizarRankingPublicoSEG() {
   ]);
   if (telaAtualENXUGAR === "graficoTela") {
     carregarSemanaGrafico();
+  } else if (telaAtualENXUGAR === "adicionarGrupoTela") {
+    desenharAdicionarGrupoGRUPOS();
   } else {
     pendentesENXUGAR.add("grafico");
     pendentesENXUGAR.add("historicoCards");
@@ -2874,6 +2876,13 @@ function abrirTela(id) {
     abrirTela("home");
     return;
   }
+  // ADICIONAR-GRUPO: tela só para dono do grupo ou admin.
+  if (id === "adicionarGrupoTela" &&
+      !podeAdicionarMotoristaGrupoGRUPOS()) {
+    alert("Só o dono do grupo ou o admin pode adicionar motorista.");
+    abrirTela("grupoTela");
+    return;
+  }
   // ENXUGAR: guarda a tela aberta para redesenhar só ela.
   telaAtualENXUGAR = id;
 
@@ -2892,7 +2901,8 @@ function abrirTela(id) {
     graficoTela: 3, maisTela: 4,
     contaTela: 4, grupoTela: 4, gastosTela: 4,
     desafiosTela: 4, conquistasTela: 4, minhasTela: 4,
-    rankingTela: 4, historicoTela: 4, adminTela: 4
+    rankingTela: 4, historicoTela: 4, adminTela: 4,
+    adicionarGrupoTela: 4
   };
   const secaoNovaVISUAL3 = ordemMenuVISUAL3[id];
 
@@ -2930,7 +2940,8 @@ function abrirTela(id) {
     minhasTela: "maisTela",
     rankingTela: "maisTela",
     historicoTela: "maisTela",
-    adminTela: "maisTela"
+    adminTela: "maisTela",
+    adicionarGrupoTela: "maisTela"
   }[id];
   document.querySelectorAll("#menuApp button[data-tela]").forEach(botao => {
     const ativo = botao.dataset.tela === secaoMenuVISUAL;
@@ -3034,6 +3045,11 @@ if (id === "rankingTela") {
 if (id === "grupoTela") {
   limparPendentesCobertosENXUGAR(["grupo"]);
   carregarGrupo();
+}
+
+// ADICIONAR-GRUPO: lista desenha ao abrir a tela.
+if (id === "adicionarGrupoTela") {
+  desenharAdicionarGrupoGRUPOS();
 }
 
 if (id === "gastosTela") {
@@ -8783,6 +8799,98 @@ function aplicarAceiteGRUPOS(grupo, uidSolicitante) {
   return { ok: true, erro: "", grupo: g };
 }
 
+
+// ADICIONAR-GRUPO (28/12/2026, aprovado por Andre): dono do
+// grupo ou admin adiciona direto qualquer motorista já
+// aprovado no MMS, sem código nem solicitação. Um grupo
+// por vez continua valendo: quem já está em outro grupo
+// não é puxado. Transição pura, testável sem Firebase.
+function aplicarAdicaoDiretaGRUPOS(
+  grupo, pessoa, uidAtuante, ehAdmin, jaEmOutroGrupo
+) {
+  const g = clonarGrupoGRUPOS(grupo);
+  if (g.donoUid !== String(uidAtuante || "") && !ehAdmin) {
+    return {
+      ok: false,
+      erro: "Só o dono do grupo ou o admin pode adicionar motorista.",
+      grupo: g
+    };
+  }
+  if (!pessoa || !pessoa.uid) {
+    return { ok: false, erro: "Motorista não encontrado.", grupo: g };
+  }
+  const uid = String(pessoa.uid);
+  if (g.membrosUids.includes(uid)) {
+    return { ok: false, erro: "Ele já está neste grupo.", grupo: g };
+  }
+  if (jaEmOutroGrupo) {
+    return {
+      ok: false,
+      erro: "Ele já está em outro grupo. Precisa sair dele primeiro.",
+      grupo: g
+    };
+  }
+  g.membros.push({
+    uid,
+    nome: String(pessoa.nome || "Motorista").slice(0, 60),
+    papel: "membro"
+  });
+  g.membrosUids = g.membros.map(m => m.uid);
+  g.solicitacoes = g.solicitacoes.filter(s => s.uid !== uid);
+  g.solicitacoesUids = g.solicitacoes.map(s => s.uid);
+  return { ok: true, erro: "", grupo: g };
+}
+
+// ADICIONAR-GRUPO: lista da tela a partir do rankingPublico
+// (só nome de exibição e total da semana, nunca e-mail).
+// Estado de cada um: livre, solicitou (pediu para entrar),
+// membro (já está no grupo) ou outro-grupo (bloqueado).
+function listaAdicionarGrupoGRUPOS(
+  docsPublicos, grupo, grupoIdDestino, chaveSemana, busca
+) {
+  const g = normalizarGrupoGRUPOS(grupo);
+  const termo = normalizarTextoBuscaGRUPOS(busca);
+  const vistos = new Set();
+  const ordem = { livre: 0, solicitou: 0, membro: 1, "outro-grupo": 2 };
+  const lista = [];
+  for (const docPublico of Array.isArray(docsPublicos) ? docsPublicos : []) {
+    if (!docPublico) continue;
+    const uid = String(docPublico.uid || docPublico.id || "");
+    if (!uid || vistos.has(uid)) continue;
+    vistos.add(uid);
+    const nome = String(docPublico.nomeExibicao || "Motorista").slice(0, 60);
+    if (termo && !normalizarTextoBuscaGRUPOS(nome).includes(termo)) {
+      continue;
+    }
+    const semana = (docPublico.semanas || {})[chaveSemana];
+    const valor = semana
+      ? numeroSeguro(semana.total)
+      : docPublico.semanaAtual === chaveSemana
+        ? numeroSeguro(docPublico.totalSemana)
+        : 0;
+    const corridas = semana
+      ? Math.max(0, Math.round(numeroSeguro(semana.corridas)))
+      : docPublico.semanaAtual === chaveSemana
+        ? Math.max(0, Math.round(numeroSeguro(docPublico.corridasSemana)))
+        : 0;
+    const grupoAtualPessoa = String(docPublico.grupoId || "");
+    const estado = g.membrosUids.includes(uid)
+      ? "membro"
+      : grupoAtualPessoa && grupoAtualPessoa !== String(grupoIdDestino || "")
+        ? "outro-grupo"
+        : g.solicitacoesUids.includes(uid)
+          ? "solicitou"
+          : "livre";
+    lista.push({ uid, nome, valor, corridas, estado });
+  }
+  lista.sort((a, b) =>
+    ordem[a.estado] - ordem[b.estado] ||
+    b.valor - a.valor ||
+    a.nome.localeCompare(b.nome)
+  );
+  return lista;
+}
+
 function aplicarRecusaGRUPOS(grupo, uidSolicitante) {
   const g = clonarGrupoGRUPOS(grupo);
   const uid = String(uidSolicitante || "");
@@ -9683,6 +9791,14 @@ async function carregarGrupo() {
       desenharConviteGrupoGRUPOS(grupo, souDono);
       desenharMembrosGrupoGRUPOS(grupo, souDono);
       desenharSolicitacoesGrupoGRUPOS(grupo, souDono);
+      // ADICIONAR-GRUPO: botão só para dono ou admin.
+      const btnAdicionar = document.getElementById(
+        "btnAdicionarMotoristaGrupo"
+      );
+      if (btnAdicionar) {
+        btnAdicionar.style.display =
+          souDono || usuarioEhAdmin() ? "block" : "none";
+      }
       const btnApagar = document.getElementById("btnApagarGrupo");
       if (btnApagar) {
         btnApagar.style.display =
@@ -10172,6 +10288,166 @@ async function aceitarSolicitacao(uidSolicitante) {
   }
 }
 window.aceitarSolicitacao = aceitarSolicitacao;
+
+// ADICIONAR-GRUPO (28/12/2026): tela de adicionar motorista
+// já aprovado direto ao grupo. Fonte da lista é o
+// rankingPublico já carregado (nome/total, sem e-mail);
+// gravação na mesma transação do aceite de solicitação.
+// As regras atuais já permitem dono/admin atualizar o
+// grupo, então não precisa de regra Firebase nova. A ficha
+// do motorista se sincroniza quando ele abrir o MMS.
+let adicionandoMotoristaGRUPOS = false;
+
+function podeAdicionarMotoristaGrupoGRUPOS() {
+  return Boolean(
+    grupoAtualGRUPOS && usuarioAtual &&
+    (grupoAtualGRUPOS.donoUid === usuarioAtual.uid ||
+      usuarioEhAdmin())
+  );
+}
+
+function abrirAdicionarGrupo() {
+  if (!podeAdicionarMotoristaGrupoGRUPOS()) {
+    mostrarAvisoGrupoGRUPOS(
+      "Só o dono do grupo ou o admin pode adicionar motorista."
+    );
+    return;
+  }
+  abrirTela("adicionarGrupoTela");
+}
+window.abrirAdicionarGrupo = abrirAdicionarGrupo;
+
+let temporizadorAvisoAdicionarGRUPOS = null;
+function mostrarAvisoAdicionarGrupoGRUPOS(mensagem) {
+  const caixa = document.getElementById("avisoAdicionarGrupo");
+  if (!caixa) { alert(mensagem); return; }
+  caixa.textContent = mensagem;
+  caixa.style.display = "block";
+  clearTimeout(temporizadorAvisoAdicionarGRUPOS);
+  temporizadorAvisoAdicionarGRUPOS = setTimeout(() => {
+    caixa.style.display = "none";
+  }, 5000);
+}
+
+function desenharAdicionarGrupoGRUPOS() {
+  const lista = document.getElementById("listaAdicionarGrupo");
+  const subtitulo = document.getElementById("subtituloAdicionarGrupo");
+  if (!lista) return;
+  if (!grupoAtualGRUPOS || !dadosUsuario || !dadosUsuario.grupoId) {
+    lista.innerHTML =
+      "<p>⚠️ Grupo não carregado. Volte para a tela do grupo " +
+      "e tente de novo.</p>";
+    return;
+  }
+  if (subtitulo) {
+    subtitulo.textContent =
+      "Motoristas já aprovados no MMS • grupo " + grupoAtualGRUPOS.nome;
+  }
+  const busca = document.getElementById("buscaAdicionarGrupo")?.value || "";
+  const chaveAtual = chaveSemanaSEG(chaveDataLocal(new Date()));
+  const motoristas = listaAdicionarGrupoGRUPOS(
+    rankingPublicoDocs, grupoAtualGRUPOS,
+    dadosUsuario.grupoId, chaveAtual, busca
+  );
+  if (!motoristas.length) {
+    lista.innerHTML = busca
+      ? "<p>Nenhum motorista encontrado com esse nome.</p>"
+      : "<p>Nenhum motorista aprovado apareceu ainda. " +
+        "Quem foi aprovado entra na lista ao abrir o MMS.</p>";
+    return;
+  }
+  lista.innerHTML = motoristas.map(item => {
+    const iniciais = item.nome.trim().split(/\s+/)
+      .slice(0, 2).map(parte => parte.charAt(0).toUpperCase()).join("");
+    const detalhe = item.valor > 0
+      ? formatarMoeda(item.valor) + " esta semana" +
+        (item.corridas ? " • " + item.corridas + " corridas" : "")
+      : "ainda não lançou esta semana";
+    const acao = item.estado === "membro"
+      ? '<span class="adicionar-grupo-ja">✅ Já está no grupo</span>'
+      : item.estado === "outro-grupo"
+        ? '<span class="adicionar-grupo-outro">Já está em outro grupo</span>'
+        : `<button class="adicionar-grupo-btn"
+             ${adicionandoMotoristaGRUPOS ? "disabled" : ""}
+             onclick="adicionarMotoristaGrupo('${item.uid}')">
+             Adicionar
+           </button>`;
+    return `<div class="adicionar-grupo-linha">
+      <span class="adicionar-grupo-avatar" aria-hidden="true">${escaparHtmlGRUPOS(iniciais || "M")}</span>
+      <span class="adicionar-grupo-nome">
+        ${escaparHtmlGRUPOS(item.nome)}${item.estado === "solicitou" ? " <small>pediu para entrar</small>" : ""}
+        <small>${detalhe}</small>
+      </span>
+      ${acao}
+    </div>`;
+  }).join("");
+}
+window.desenharAdicionarGrupoGRUPOS = desenharAdicionarGrupoGRUPOS;
+
+async function adicionarMotoristaGrupo(uidAlvo) {
+  if (adicionandoMotoristaGRUPOS) return;
+  if (!podeAdicionarMotoristaGrupoGRUPOS()) {
+    mostrarAvisoAdicionarGrupoGRUPOS(
+      "Só o dono do grupo ou o admin pode adicionar motorista."
+    );
+    return;
+  }
+  const docPublico = rankingPublicoDocs.find(
+    d => String(d.uid || d.id || "") === String(uidAlvo || "")
+  );
+  if (!docPublico) {
+    mostrarAvisoAdicionarGrupoGRUPOS("Motorista não encontrado na lista.");
+    return;
+  }
+  const nome = String(docPublico.nomeExibicao || "Motorista").slice(0, 60);
+  const jaEmOutroGrupo = Boolean(
+    docPublico.grupoId &&
+    String(docPublico.grupoId) !== String(dadosUsuario.grupoId)
+  );
+  if (!confirm(
+    "Adicionar " + nome + " ao grupo " + grupoAtualGRUPOS.nome +
+    "? Ele entra ao abrir o MMS."
+  )) {
+    return;
+  }
+  adicionandoMotoristaGRUPOS = true;
+  desenharAdicionarGrupoGRUPOS();
+  try {
+    const grupo = await transacaoGrupoGRUPOS(
+      dados => aplicarAdicaoDiretaGRUPOS(
+        dados,
+        { uid: String(uidAlvo), nome },
+        usuarioAtual.uid,
+        usuarioEhAdmin(),
+        jaEmOutroGrupo
+      ),
+      g => ({
+        membros: g.membros,
+        membrosUids: g.membrosUids,
+        solicitacoes: g.solicitacoes,
+        solicitacoesUids: g.solicitacoesUids
+      })
+    );
+    await sincronizarCartaoEConviteGRUPOS(dadosUsuario.grupoId, grupo);
+    if (grupo.donoUid === usuarioAtual.uid) {
+      estadoGrupoGRUPOS.solicitacoesPendentes = grupo.solicitacoes.length;
+      atualizarSeloGrupoGRUPOS();
+    }
+    mostrarAvisoAdicionarGrupoGRUPOS(
+      "✅ " + nome + " adicionado! Ele entra ao abrir o MMS."
+    );
+  } catch (erro) {
+    console.error(erro);
+    mostrarAvisoAdicionarGrupoGRUPOS(
+      erro.message || "Erro ao adicionar motorista."
+    );
+  } finally {
+    adicionandoMotoristaGRUPOS = false;
+    desenharAdicionarGrupoGRUPOS();
+  }
+}
+window.adicionarMotoristaGrupo = adicionarMotoristaGrupo;
+
 
 async function recusarSolicitacao(uidSolicitante) {
   try {
