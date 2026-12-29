@@ -7,7 +7,7 @@
 
   <!-- TELA-FIX: versão no endereço força script e estilo novos
        juntos com este HTML, sem mistura com cache antigo. -->
-  <link rel="stylesheet" href="style.css?v=mms-v30">
+  <link rel="stylesheet" href="style.css?v=mms-v31">
   <link rel="manifest" href="manifest.json">
   <!-- VISUAL3 item 22: favicon e ícone leves, de verdade. -->
   <link rel="icon" href="favicon.ico" sizes="any">
@@ -609,9 +609,7 @@
   🏅 Conquistas
 </button>
 
-   <button onclick="abrirTela('desafiosTela')">
-  🎯 Desafios
-</button>
+   <!-- LIMPEZA1 (29/12/2026): Desafios fixos fora do menu; tela preservada. -->
   </div>
 
   <div class="card grupo-menu">
@@ -644,7 +642,7 @@
   <span id="seloSolicitacoesGrupo" class="grupos-selo" style="display:none;"></span>
 </button>
 
-    <button class="secundario">
+    <button class="secundario" onclick="abrirTela('grupoTela')">
       ＋ Convidar amigos
     </button>
   </div>
@@ -660,9 +658,7 @@
   👤 Minha Conta
 </button>
 
-    <button class="secundario">
-      ℹ️ Sobre o MMS
-    </button>
+    <!-- LIMPEZA1: botao Sobre o MMS removido, nao fazia nada. -->
   </div>
 
   <div class="card grupo-menu" id="botaoAdminMais" style="display:none;">
@@ -2347,7 +2343,7 @@ Sua coleção de medalhas e pódios conquistados no MMS.
 
   <!-- ENXUGAR-FIX: Chart.js pré-carrega em segundo plano após o login;
        abrir a tela Gráfico (versão fixa, no script.js). -->
-  <script type="module" src="script.js?v=mms-v30"></script>
+  <script type="module" src="script.js?v=mms-v31"></script>
 
 </body>
 </html>

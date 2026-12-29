@@ -1,13 +1,13 @@
 // INTEL nova leva: cache novo entrega padrão de trabalho,
 // assistente com prioridades/farol, resumo, recorde perto
 // e previsão do mês pelo sobrou (itens 19, 18, 16, 17 e 4).
-const CACHE = "mms-v30";
+const CACHE = "mms-v31";
 
 const ARQUIVOS = [
   "./",
   "./index.html",
-  "./style.css?v=mms-v30",
-  "./script.js?v=mms-v30",
+  "./style.css?v=mms-v31",
+  "./script.js?v=mms-v31",
   "./manifest.json",
   "./icon-192.png",
   "./icon-512.png",

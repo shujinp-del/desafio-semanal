@@ -147,12 +147,11 @@ function blocosENXUGAR() {
     recordes: { telas: ["conquistasTela", "historicoTela"], desenhar: () => atualizarRecordes() },
     grafico: { telas: ["graficoTela"], desenhar: () => { atualizarGrafico(); atualizarGraficoLinha(); } },
     historicoCards: { telas: ["historicoTela", "graficoTela"], desenhar: () => atualizarHistoricoMensalCards() },
-    historicoMensal: { telas: ["historicoTela"], desenhar: () => atualizarHistoricoMensal() },
     comparativo: { telas: ["historicoTela"], desenhar: () => atualizarComparativoMensal() },
     minhas: { telas: ["minhasTela"], desenhar: () => atualizarMinhasCorridas() },
     metas: { telas: ["metasTela"], desenhar: () => {
       atualizarMetas(); atualizarMetaReal(); atualizarMelhorDia();
-      atualizarPiorDia(); atualizarFechamentoMensal();
+      atualizarPiorDia();
       atualizarMetaInteligente();
     } },
     grupo: { telas: ["grupoTela"], desenhar: () => {
@@ -271,7 +270,6 @@ function mostrarFallbackGraficoGRAFICO2(idFallback, canvas, itens) {
   if (canvas && canvas.parentElement) {
     canvas.parentElement.hidden = true;
   }
-  console.log("MMS-GRAFICO fallback em barras:", idFallback, barras.length, "itens");
 }
 function esconderFallbackGraficoGRAFICO2(idFallback, canvas) {
   const caixa = document.getElementById(idFallback);
@@ -360,16 +358,7 @@ function minutosDoHorario(horario) {
 
 // C13: horas entre começo e término; término menor = virou a noite.
 // Acima de 16h, ignora (provavelmente erro de digitação).
-function horasTrabalhadas(inicio, termino) {
-  const comeco = minutosDoHorario(inicio);
-  const fim = minutosDoHorario(termino);
-  if (comeco === null || fim === null) return null;
-  let minutos = fim - comeco;
-  if (minutos < 0) minutos += 24 * 60;
-  if (minutos <= 0 || minutos > 16 * 60) return null;
-  return minutos / 60;
-}
-
+// LIMPEZA1 (29/12/2026): horasTrabalhadas removida, sem nenhuma chamada.
 // TURNOS: um lançamento do dia pode ter vários turnos
 // (trabalhou, parou, voltou). O valor continua um só: o
 // total do dia. As horas somam só os turnos — a pausa não
@@ -1990,17 +1979,7 @@ function usuarioEhAdmin() {
 }
 
 function aplicarPrivacidadeMenus() {
-  let botaoGeral = document.getElementById("botaoGeral");
-  let botaoAdmin = document.getElementById("botaoAdmin");
   let botaoAdminMais = document.getElementById("botaoAdminMais");
-
-  if (botaoGeral) {
-    botaoGeral.style.display = usuarioEhAdmin() ? "block" : "none";
-  }
-
-  if (botaoAdmin) {
-    botaoAdmin.style.display = usuarioEhAdmin() ? "block" : "none";
-  }
 
   if (botaoAdminMais) {
     botaoAdminMais.style.display = usuarioEhAdmin() ? "block" : "none";
@@ -2334,10 +2313,6 @@ async function migrarRankingPublicoAdminCOMPARACAO(forcarENXUGAR) {
       }
     }
     if (documentos.length) {
-      console.log(
-        "COMPARACAO-FIX2: migração do ranking público:",
-        criados, "criados,", barrados, "barrados (regra nova pendente?)"
-      );
     }
     // ENXUGAR: só marca como feita se nada foi barrado; com
     // barreira (regra pendente), tenta de novo na próxima abertura.
@@ -2625,7 +2600,6 @@ async function salvarMeta() {
     atualizarRankingMetas();
     atualizarMelhorDia();
     atualizarPiorDia();
-    atualizarFechamentoMensal();
 
     alert("🎯 Meta salva!");
   } catch (erro) {
@@ -2683,8 +2657,6 @@ function atualizarMetas() {
   let totalEl = document.getElementById("valorMetaTotal");
   let progressoEl = document.getElementById("progressoMeta");
   let inputMeta = document.getElementById("metaSemanal");
-  let badgeEl = document.getElementById("badgeMeta");
-  let notificacaoEl = document.getElementById("notificacaoMeta");
   let barraMetaTela = document.getElementById("barraMetaTela");
   let faltaMetaTexto = document.getElementById("faltaMetaTexto");
 
@@ -2739,40 +2711,6 @@ function atualizarMetas() {
           : "🎉 Meta semanal alcançada!";
     } else {
       faltaMetaTexto.innerText = "Defina uma meta para começar";
-    }
-  }
-
-  if (badgeEl) {
-    if (meta <= 0) {
-      badgeEl.innerHTML = "😴 Defina uma meta para ganhar badges";
-    } else if (progresso >= 120) {
-      badgeEl.innerHTML = "🔥 Ultra Meta — passou de 120%";
-    } else if (progresso >= 100) {
-      badgeEl.innerHTML = "🏆 Meta Batida — desafio concluído";
-    } else if (progresso >= 75) {
-      badgeEl.innerHTML = "🥇 Ouro — 75% da meta";
-    } else if (progresso >= 50) {
-      badgeEl.innerHTML = "🥈 Prata — 50% da meta";
-    } else if (progresso >= 25) {
-      badgeEl.innerHTML = "🥉 Bronze — 25% da meta";
-    } else {
-      badgeEl.innerHTML = "🚀 Começando — siga lançando corridas";
-    }
-  }
-
-  if (notificacaoEl) {
-    let faltam = meta - totalAtual;
-
-    if (meta <= 0) {
-      notificacaoEl.innerHTML = "🚀 Defina uma meta para começar";
-    } else if (faltam <= 0) {
-      notificacaoEl.innerHTML = "🏆 Parabéns! Você bateu sua meta semanal!";
-    } else if (faltam <= meta * 0.1) {
-      notificacaoEl.innerHTML =
-        `🔥 Falta pouco! Só ${formatarMoeda(faltam)} para bater sua meta.`;
-    } else {
-      notificacaoEl.innerHTML =
-        `🔔 Faltam ${formatarMoeda(faltam)} para sua meta semanal.`;
     }
   }
 
@@ -3017,87 +2955,7 @@ function atualizarPiorDia() {
   valorEl.innerText = formatarMoeda(mapa[piorData].valor);
 }
 
-function atualizarFechamentoMensal() {
-  if (!usuarioAtual) return;
-
-  let totalEl = document.getElementById("fechamentoTotalMes");
-  let corridasEl = document.getElementById("fechamentoCorridasMes");
-  let mediaEl = document.getElementById("fechamentoMediaDiariaMes");
-  let melhorDiaEl = document.getElementById("fechamentoMelhorDiaMes");
-
-  if (!totalEl || !corridasEl || !mediaEl || !melhorDiaEl) return;
-
-  let hoje = new Date();
-
-  let mesAtual = hoje.getMonth();
-  let anoAtual = hoje.getFullYear();
-
-  let minhasMes = corridasFirebase.filter(item => {
-    if (!item.data) return false;
-
-    let data = new Date(item.data + "T00:00:00");
-
-    return (
-      (
-        item.uid === usuarioAtual.uid ||
-        item.email === usuarioAtual.email
-      ) &&
-      data.getMonth() === mesAtual &&
-      data.getFullYear() === anoAtual
-    );
-  });
-
-  let totalMes = minhasMes.reduce(
-    (soma, item) => soma + numeroSeguro(item.valor),
-    0
-  );
-
-  let totalCorridas = minhasMes.reduce(
-    (soma, item) => soma + Number(item.corridas || 0),
-    0
-  );
-
-  let diasTrabalhados = new Set(
-    minhasMes.map(item => item.data)
-  ).size;
-
-  let mediaDiaria = 0;
-
-  if (diasTrabalhados > 0) {
-    mediaDiaria = totalMes / diasTrabalhados;
-  }
-
-  let mapaDias = {};
-
-  minhasMes.forEach(item => {
-    if (!mapaDias[item.data]) {
-      mapaDias[item.data] = 0;
-    }
-
-    mapaDias[item.data] += numeroSeguro(item.valor);
-  });
-
-  let melhorDia = "-";
-  let maiorValor = 0;
-
-  Object.keys(mapaDias).forEach(data => {
-    if (mapaDias[data] > maiorValor) {
-      maiorValor = mapaDias[data];
-
-      let dataObj = new Date(data + "T00:00:00");
-
-      melhorDia = dataObj.toLocaleDateString("pt-BR", {
-        weekday: "long"
-      });
-    }
-  });
-
-  totalEl.innerText = formatarMoeda(totalMes);
-  corridasEl.innerText = totalCorridas;
-  mediaEl.innerText = formatarMoeda(mediaDiaria);
-  melhorDiaEl.innerText = melhorDia;
-}
-
+// LIMPEZA1 (29/12/2026): atualizarFechamentoMensal removida, sem nenhuma chamada.
 async function atualizarAdmin() {
   // ADMIN-FIX (28/12/2026): lista com pendentes primeiro e
   // erro visível na tela (antes, se a leitura falhasse, a
@@ -3345,7 +3203,6 @@ function abrirTela(id) {
     atualizarRankingMetas();
     atualizarMelhorDia();
     atualizarPiorDia();
-    atualizarFechamentoMensal();
     atualizarMetaInteligente();
   }
 
@@ -3913,58 +3770,7 @@ if (filtroCorridaAtual !== "Todas") {
   totalEl.innerText = formatarMoeda(total);
 }
 
-function atualizarHistoricoMensal() {
-  let lista = document.getElementById("listaHistorico");
-  let totalEl = document.getElementById("totalHistoricoMensal");
-
-  if (!lista || !totalEl) return;
-
-  lista.innerHTML = "";
-
-  let total = 0;
-  let hoje = new Date();
-  let mesAtual = hoje.getMonth();
-  let anoAtual = hoje.getFullYear();
-
-let corridasMes = corridasFirebase.filter(item => {
-  if (!item.data || !usuarioAtual) return false;
-
-  let data = new Date(item.data + "T00:00:00");
-
-  return (
-    (
-      item.uid === usuarioAtual.uid ||
-      item.email === usuarioAtual.email
-    ) &&
-    data.getMonth() === mesAtual &&
-    data.getFullYear() === anoAtual
-  );
-});
-
-  corridasMes.sort((a, b) => new Date(b.data) - new Date(a.data));
-
-  corridasMes.forEach(item => {
-    total += numeroSeguro(item.valor);
-
-    lista.innerHTML += `
-      <li>
-        <div class="posicao">🚗 ${item.nome}</div>
-        <br>
-        <div class="valor">💰 ${formatarMoeda(item.valor)}</div>
-    
-<div>📅 ${formatarData(item.data)}</div>
-<div>🏷️ ${item.origem || "Sem origem"}</div>
-<div>🛣️ ${item.corridas || 0} corridas</div>${linhaGanhoPorHora(item)}<div class="dashboard-cards">
-        <br>
-        <button onclick="editarCorrida('${item.id}')">✏️ Editar</button>
-        <button onclick="excluirCorrida('${item.id}')">🗑️ Excluir</button>
-      </li>
-    `;
-  });
-
-  console.log("Total calculado:", total);
-totalEl.innerText = formatarMoeda(total);
-}
+// LIMPEZA1 (29/12/2026): atualizarHistoricoMensal removida, sem nenhuma chamada.
 function atualizarComparativoMensal() {
 
  let atualEl =
@@ -4983,16 +4789,7 @@ function atualizarAssistenteMMS() {
     usuarioAtual
   );
 
-console.log(
-  "🔮 Projeção histórica MMS:",
-  JSON.stringify(
-    projecaoHistorica,
-    null,
-    2
-  )
-);
 
-console.log(JSON.stringify(analiseHistorica, null, 2));
 
   let minhasSemana =
     corridasFirebase.filter(item =>
@@ -6004,14 +5801,8 @@ if (ganhoHoraHome) {
     mediaHoraSemana === null
   );
 }
-let projecaoMedia =
-  document.getElementById("projecaoMedia");
 
-let projecaoSemana =
-  document.getElementById("projecaoSemana");
 
-let projecaoStatus =
-  document.getElementById("projecaoStatus");
 
 // A2: dias que faltam no calendário até domingo, sem contar hoje
 // se o motorista já lançou hoje (hoje já está no total).
@@ -6034,42 +5825,6 @@ let projecaoFinal =
   totalSemanaValor +
   (mediaDiariaSemana * restantesIntelMetricas.dias);
 
-if (projecaoMedia) {
-  projecaoMedia.innerText =
-    `Média diária: ${formatarMoeda(mediaDiariaSemana)}`;
-}
-
-if (projecaoSemana) {
-  projecaoSemana.innerText =
-    `Projeção final: ${formatarMoeda(projecaoFinal)}`;
-}
-
-if (projecaoStatus) {
-
-  let metaAtual =
-    Number((dadosUsuario?.metaSemanal) || 0);
-
-  let diferenca =
-    projecaoFinal - metaAtual;
-
-  if (metaAtual <= 0) {
-
-    projecaoStatus.innerText =
-      "Defina uma meta semanal.";
-
-  } else if (diferenca >= 0) {
-
-    projecaoStatus.innerText =
-      `🎯 Você deve ultrapassar a meta em ${formatarMoeda(diferenca)}`;
-
-  } else {
-
-    projecaoStatus.innerText =
-      `⚠️ Faltariam ${formatarMoeda(Math.abs(diferenca))} para atingir a meta`;
-
-  }
-
-}
 let progressoCorridasDesafio = Math.min(
   100,
   Math.round((corridasSemana / metaDesafioCorridas) * 100)
@@ -6152,19 +5907,12 @@ let total99 = minhasSemana
 let totalParticular = minhasSemana
   .filter(item => item.origem === "Particular")
   .reduce((soma, item) => soma + numeroSeguro(item.valor), 0);
-  console.log(
-  minhasSemana.map(item => ({
-    origem: item.origem,
-    valor: item.valor
-  }))
-);
 
   // TELA-FIX: id próprio do HOJE (antes era homeTotal, que o
   // script antigo usava para o total da semana).
   let hojeHomeValor = document.getElementById("hojeHomeValor");
   let faltamMetaHome =document.getElementById("faltamMetaHome");
 let cardPrincipal =document.querySelector(".card-principal-v2");
-  let homeMensal = document.getElementById("homeMensal");
   let totalSemana = document.getElementById("totalSemana");
   let totalCorridas = document.getElementById("totalCorridas");
   let mediaCorridaGrafico = document.getElementById("mediaCorridaGrafico");
@@ -6180,7 +5928,6 @@ let porcentagemParticularEl = document.getElementById("porcentagemParticular");
 let statusMetaHome = document.getElementById("statusMetaHome");
 let barraMetaHome = document.getElementById("barraMetaHome");
 let metaHomeValor = document.getElementById("metaHomeValor");
-let metaHomePorcentagem = document.getElementById("metaHomePorcentagem");
 
 let metaSemanal = Number((dadosUsuario && dadosUsuario.metaSemanal) || 0);
 
@@ -6216,7 +5963,6 @@ if (sobrouVerdadeCard) {
     sobrouVerdadeValor < 0
   );
 }
-if (homeMensal) homeMensal.innerText = formatarMoeda(totalMesValor);
 if (totalSemana) totalSemana.innerText = formatarMoeda(totalSemanaValor);
 if (totalCorridas) totalCorridas.innerText = corridasSemana;
 let mediaGrafico =
@@ -6255,25 +6001,10 @@ if (melhorDiaGrafico) {
 
 if (totalCorridasHome) totalCorridasHome.innerText = corridasSemana;
 if (statusMetaHome) statusMetaHome.innerText = `${progressoMeta}%`;
-let nivelXp = document.getElementById("nivelXp");
-let xpAtual = document.getElementById("xpAtual");
-let barraXp = document.getElementById("barraXp");
 
-let xp = corridasSemana * 10;
 
-let nivel = Math.floor(xp / 1000) + 1;
 
-let xpNivelAtual = xp % 1000;
 
-if (nivelXp) nivelXp.innerText = nivel;
-
-if (xpAtual) {
-  xpAtual.innerText = `${xpNivelAtual} / 1000 XP`;
-}
-
-if (barraXp) {
-  barraXp.style.width = `${(xpNivelAtual / 1000) * 100}%`;
-}
 let conquistaSequencia =
   document.getElementById("conquistaSequencia");
 
@@ -6497,9 +6228,6 @@ if (barraMetaHome)
 
 if (metaHomeValor)
   metaHomeValor.innerText = formatarMoeda(metaSemanal);
-
-if (metaHomePorcentagem)
-  metaHomePorcentagem.innerText = `${progressoMeta}%`;
 
 if (faltamMetaHome) {
 
@@ -7332,8 +7060,6 @@ function atualizarGrafico() {
   const estadoPizza = estadoGraficoGRAFICO(
     dadosGrafico.length, total, typeof Chart !== "undefined"
   );
-  console.log("MMS-GRAFICO pizza:", estadoPizza,
-    dadosGrafico.length, "motoristas, total", total);
   if (estadoPizza !== "ok") {
     if (grafico) {
       grafico.destroy();
@@ -7593,8 +7319,6 @@ function atualizarGraficoLinha() {
     dadosGrafico.reduce((soma, m) => soma + Number(m.valor || 0), 0),
     typeof Chart !== "undefined"
   );
-  console.log("MMS-GRAFICO linha:", estadoLinha,
-    dadosGrafico.length, "motoristas com histórico");
   if (estadoLinha !== "ok") {
     if (graficoLinha) {
       graficoLinha.destroy();
@@ -8210,8 +7934,6 @@ function atualizarHistoricoMensalCards() {
   let totalAcumuladoResumo =
     document.getElementById("totalAcumuladoResumo");
 
-  let container =
-    document.getElementById("historicoMensalCards");
 
   let melhorSemanaResumo =
     document.getElementById("melhorSemanaResumo");
@@ -8249,10 +7971,6 @@ function atualizarHistoricoMensalCards() {
   let porcentagemParticularHistorico =
     document.getElementById("porcentagemParticularHistorico");
 if (!usuarioAtual) return;
-
-if (container) {
-  container.innerHTML = "";
-}
 
   let nomesMeses = [
     "Janeiro", "Fevereiro", "Março", "Abril",
@@ -8349,14 +8067,6 @@ if (ehMesAtual) {
   );
 
   if (lista.length === 0) {
-  if (container) {
-    container.innerHTML = `
-      <div class="card">
-        Nenhum histórico encontrado.
-      </div>
-    `;
-  }
-
     if (melhorSemanaResumo)
       melhorSemanaResumo.innerText =
         formatarMoeda(0);
@@ -8477,45 +8187,6 @@ if (ehMesAtual) {
     porcentagemParticularHistorico.innerText =
       `${porcentagemParticularMesHistorico}% do total`;
   }
-
-  if (container) {
-  lista.forEach(([mes, dados]) => {
-    let [ano, mesNumero] =
-      mes.split("-");
-
-    let nomeMes =
-      nomesMeses[parseInt(mesNumero) - 1] +
-      " " +
-      ano;
-
-    let media =
-      dados.corridas > 0
-        ? dados.total / dados.corridas
-        : 0;
-
-    container.innerHTML += `
-      <div class="card card-mes-v2">
-
-        <div class="mes-topo">
-          <h3>📅 ${nomeMes}</h3>
-        </div>
-
-        <div class="mes-total">
-          ${formatarMoeda(dados.total)}
-        </div>
-
-        <div class="mes-info">
-          🚗 ${dados.corridas} corridas
-        </div>
-
-        <div class="mes-info">
-          📈 Média ${formatarMoeda(media)}
-        </div>
-
-      </div>
-    `;
-  });
-}
 
 }
 
@@ -8739,102 +8410,7 @@ async function carregarSemanaGrafico() {
 // ENXUGAR: função morta atualizarComparativoSemanal removida (sem nenhum uso).
 
 
-function pesquisarSemanaHistorico() {
-  let input = document.getElementById("dataPesquisaSemana");
-  let resultado = document.getElementById("resultadoSemanaHistorico");
-
-  if (!input || !resultado || !usuarioAtual) return;
-
-  let dataEscolhida = input.value;
-
-  if (!dataEscolhida) {
-    alert("Escolha uma data");
-    return;
-  }
-
-  let inicioSemana = obterInicioSemana(
-    new Date(dataEscolhida + "T00:00:00")
-  );
-
-  let fimSemana = new Date(inicioSemana);
-  fimSemana.setDate(inicioSemana.getDate() + 6);
-  fimSemana.setHours(23, 59, 59, 999);
-
-  let corridasSemana = corridasFirebase.filter(item => {
-    if (!item.data) return false;
-
-    let dataCorrida = new Date(item.data + "T00:00:00");
-
-    return (
-      (
-        item.uid === usuarioAtual.uid ||
-        item.email === usuarioAtual.email
-      ) &&
-      dataCorrida >= inicioSemana &&
-      dataCorrida <= fimSemana
-    );
-  });
-
-  let total = corridasSemana.reduce(
-    (soma, item) => soma + Number(item.valor || 0),
-    0
-  );
-
-  let corridas = corridasSemana.reduce(
-    (soma, item) => soma + Number(item.corridas || 0),
-    0
-  );
-
-  let diasTrabalhados = new Set(
-    corridasSemana.map(item => item.data)
-  ).size;
-
-  let mediaCorrida = corridas > 0 ? total / corridas : 0;
-
-  resultado.innerHTML = `
-    <div class="card destaque-home">
-      <small>Semana pesquisada</small>
-
-      <h2>${formatarMoeda(total)}</h2>
-
-      <p>
-        ${formatarData(chaveDataLocal(inicioSemana))}
-        até
-        ${formatarData(chaveDataLocal(fimSemana))}
-      </p>
-
-      <p>🚗 Corridas: ${corridas}</p>
-      <p>📆 Dias trabalhados: ${diasTrabalhados}</p>
-      <p>📈 Média por corrida: ${formatarMoeda(mediaCorrida)}</p>
-    </div>
-  `;
-
-  if (corridasSemana.length === 0) {
-    resultado.innerHTML += `
-      <div class="card">
-        Nenhuma corrida encontrada nessa semana.
-      </div>
-    `;
-
-    return;
-  }
-
-  corridasSemana.sort((a, b) => new Date(b.data) - new Date(a.data));
-
-  corridasSemana.forEach(item => {
-    resultado.innerHTML += `
-      <div class="card">
-        <h3>🚗 ${item.nome}</h3>
-
-        <p>📅 ${formatarData(item.data)}</p>
-        <p>💰 ${formatarMoeda(item.valor)}</p>
-        <p>🛣️ ${item.corridas || 0} corridas</p>
-        <p>🏷️ ${item.origem || "Sem origem"}</p>
-      </div>
-    `;
-  });
-}
-
+// LIMPEZA1 (29/12/2026): pesquisarSemanaHistorico removida, sem nenhuma chamada.
 function atualizarMetaInteligente() {
 
   let valorEl =
@@ -9534,13 +9110,7 @@ function rankingGrupoGRUPOS(docsPublicos, membros, chaveSemana, uidProprio) {
   return lista;
 }
 
-function semanaAnteriorGRUPOS(chaveSemana) {
-  const data = new Date(String(chaveSemana || "") + "T00:00:00");
-  if (isNaN(data.getTime())) return "";
-  data.setDate(data.getDate() - 7);
-  return chaveDataLocal(data);
-}
-
+// LIMPEZA1 (29/12/2026): semanaAnteriorGRUPOS removida, sem nenhuma chamada.
 // GRUPOS itens 19 e 20: modelos de desafio usando só o que
 // o ranking público já tem (total, corridas e meta).
 const MODELOS_DESAFIO_GRUPOS = {
@@ -9918,7 +9488,6 @@ async function migrarGruposAdminGRUPOS(forcarENXUGAR) {
     });
     await Promise.all(trabalhos);
     if (migrados) {
-      console.log("GRUPOS: grupos migrados sem e-mail:", migrados);
     }
     marcarMigracaoFeitaENXUGAR("grupos");
     return { migrados };
@@ -10657,15 +10226,7 @@ function desenharSolicitacoesGrupoGRUPOS(grupo, souDono) {
     : "Nenhuma solicitação pendente.";
 }
 
-async function carregarSolicitacoesGrupo() {
-  if (grupoAtualGRUPOS) {
-    desenharSolicitacoesGrupoGRUPOS(
-      grupoAtualGRUPOS,
-      grupoAtualGRUPOS.donoUid === (usuarioAtual && usuarioAtual.uid)
-    );
-  }
-}
-
+// LIMPEZA1 (29/12/2026): carregarSolicitacoesGrupo removida, sem nenhuma chamada.
 async function carregarExplorarGrupos() {
   const lista = document.getElementById("listaExplorarGrupos");
   if (!lista) return;
@@ -12998,23 +12559,6 @@ function calcularFrequenciaTrabalho30Dias() {
     diasTrabalhados.size / 30;
 
 
-  console.log(
-    "📅 FREQUÊNCIA DE TRABALHO:",
-    {
-      diasTrabalhados:
-        diasTrabalhados.size,
-
-      periodoAnalisado:
-        30,
-
-      frequencia,
-
-      percentual:
-        `${Math.round(
-          frequencia * 100
-        )}%`
-    }
-  );
 
 
   return frequencia;
@@ -15074,30 +14618,15 @@ let maiorCategoria = "Nenhum";
  
 
 
-  let gastoCombustivel = document.getElementById("gastoCombustivel");
   let rankingCategoriasGastos =document.getElementById("rankingCategoriasGastos");
-  let gastoManutencao = document.getElementById("gastoManutencao");
-  let gastoAlimentacao = document.getElementById("gastoAlimentacao");
-  let gastoLavagem = document.getElementById("gastoLavagem");
-  let gastoPedagio = document.getElementById("gastoPedagio");
   // G7: elemento opcional do total de multas (protegido se não existir).
-  let gastoMultas = document.getElementById("gastoMultas");
-  let gastoOutros = document.getElementById("gastoOutros");
   let gastoTotal = document.getElementById("gastoTotal");
   let gastoFaturamento = document.getElementById("gastoFaturamento");
   let gastoLucro = document.getElementById("gastoLucro");
   let gastoPercentualTexto = document.getElementById("gastoPercentualTexto");
   let lucroPercentualSelo =document.getElementById("lucroPercentualSelo");
-  let insightGastos = document.getElementById("insightGastos");
   let insightEconomia =document.getElementById("insightEconomia");
 
-  if (gastoCombustivel) gastoCombustivel.innerText = formatarMoeda(totais.combustivel);
-  if (gastoManutencao) gastoManutencao.innerText = formatarMoeda(totais.manutencao);
-  if (gastoAlimentacao) gastoAlimentacao.innerText = formatarMoeda(totais.alimentacao);
-  if (gastoLavagem) gastoLavagem.innerText = formatarMoeda(totais.lavagem);
-  if (gastoPedagio) gastoPedagio.innerText = formatarMoeda(totais.pedagio);
-  if (gastoMultas) gastoMultas.innerText = formatarMoeda(totais.multas);
-  if (gastoOutros) gastoOutros.innerText = formatarMoeda(totais.outros);
   if (gastoTotal) gastoTotal.innerText = formatarMoeda(totalGastos);
   if (rankingCategoriasGastos) {
   rankingCategoriasGastos.innerHTML = "";
@@ -15220,24 +14749,6 @@ insightEconomia.innerHTML =
 `;
   }
 }
-
-  if (insightGastos) {
-    insightGastos.innerHTML = `
-      📊 Gastos representam
-      <strong>${percentualGastos}%</strong>
-      do faturamento.
-
-      <br><br>
-
-      🔥 Maior gasto:
-      <strong>${maiorCategoria}</strong>
-
-      <br><br>
-
-      💰 Total gasto:
-      <strong>${formatarMoeda(totalGastos)}</strong>
-    `;
-  }
 
   if (gastoFaturamento) {
     gastoFaturamento.innerText =
@@ -15731,7 +15242,6 @@ window.removerAdmin = removerAdmin;
 window.baixarBackup = baixarBackup;
 window.migrarRankingPublicoAdminCOMPARACAO = migrarRankingPublicoAdminCOMPARACAO;
 window.rodarMigracoesAdminENXUGAR = rodarMigracoesAdminENXUGAR;
-window.pesquisarSemanaHistorico = pesquisarSemanaHistorico;
 window.usarMetaRecomendada = usarMetaRecomendada;
 window.usarMetaConservadora =usarMetaConservadora;
 window.usarMetaDesafio =usarMetaDesafio;
