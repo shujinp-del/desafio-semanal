@@ -1485,6 +1485,309 @@ function gastoForaPadraoINTEL(gastos, hoje) {
   alertas.sort((a, b) => b.diferenca - a.diferenca);
   return { alertas, semanasBase, suficiente: true };
 }
+
+// INTEL item 19: perfil automático de trabalho. Junta o
+// padrão de dias (item 1) com horas por dia, média por dia
+// da semana e origem principal, só com dados do próprio
+// motorista. Com poucas semanas, marca que ainda está
+// aprendendo em vez de afirmar um perfil fechado.
+function perfilTrabalhoINTEL(lancamentos, hoje) {
+  const referencia = hoje ? new Date(hoje) : new Date();
+  referencia.setHours(0, 0, 0, 0);
+  const padrao = padraoTrabalhoINTEL(lancamentos, referencia);
+  const dias = agruparDiasINTEL(lancamentos);
+  const diasTipicos = [];
+  const diasFolgaTipicos = [];
+  for (let d = 1; d <= 7; d++) {
+    const prob = numeroSeguro(padrao.probabilidadePorDia[d]);
+    if (padrao.suficiente && prob >= 0.5) diasTipicos.push(d);
+    if (padrao.suficiente && prob <= 0.25) diasFolgaTipicos.push(d);
+  }
+  const diasComHorario = dias.filter(dia => dia.horas);
+  const horasPorDia = diasComHorario.length
+    ? diasComHorario.reduce((soma, dia) => soma + dia.horas, 0) /
+      diasComHorario.length
+    : null;
+  const melhores = melhoresDiasHorariosINTEL(lancamentos);
+  const rendimento = rendimentoOrigensINTEL(lancamentos, referencia);
+  const totalOrigens = rendimento.origens.reduce(
+    (soma, grupo) => soma + grupo.total, 0
+  );
+  const origemPrincipal = rendimento.origens.length
+    ? {
+        origem: rendimento.origens[0].origem,
+        total: rendimento.origens[0].total,
+        percentual:
+          totalOrigens > 0
+            ? Math.round((rendimento.origens[0].total / totalOrigens) * 100)
+            : 0
+      }
+    : null;
+  return {
+    semanasObservadas: padrao.semanasObservadas,
+    suficiente: padrao.suficiente,
+    diasTipicos,
+    diasFolgaTipicos,
+    diasTipicosSemana: padrao.diasTipicosSemana,
+    totalDias: dias.length,
+    diasComHorario: diasComHorario.length,
+    horasPorDia,
+    mediaPorDiaSemana: melhores.diasSemana,
+    origemPrincipal
+  };
+}
+
+// INTEL item 17: recorde perto de bater. Compara o período
+// atual (hoje, semana, mês, sequência) com o melhor período
+// anterior do mesmo tipo. Só avisa quando falta pouco de
+// verdade: até 15% do recorde (ou 1 dia, na sequência).
+// Recorde já batido não entra aqui: isso é comemoração de
+// outro cartão, não "perto".
+function recordePertoINTEL(lancamentos, hoje) {
+  const referencia = hoje ? new Date(hoje) : new Date();
+  referencia.setHours(0, 0, 0, 0);
+  const dias = agruparDiasINTEL(lancamentos).filter(
+    dia => dataLocalINTEL(dia.data) <= referencia
+  );
+  if (dias.length < 3) return null;
+  const chaveHoje =
+    referencia.getFullYear() + "-" +
+    String(referencia.getMonth() + 1).padStart(2, "0") + "-" +
+    String(referencia.getDate()).padStart(2, "0");
+  const inicioSemana = inicioSemanaINTEL(referencia);
+  const candidatos = [];
+  const avaliar = (tipo, rotulo, atual, recorde) => {
+    if (!(recorde > 0) || !(atual > 0)) return;
+    const falta = recorde - atual;
+    if (falta <= 0 || falta > recorde * 0.15) return;
+    candidatos.push({
+      tipo, rotulo, atual, recorde, falta,
+      percentual: Math.round((atual / recorde) * 100)
+    });
+  };
+  // Melhor dia anterior x hoje.
+  const hojeDia = dias.find(dia => dia.data === chaveHoje);
+  const melhorDiaAnterior = dias
+    .filter(dia => dia.data !== chaveHoje)
+    .reduce((maior, dia) => Math.max(maior, dia.total), 0);
+  avaliar("dia", "seu melhor dia", hojeDia ? hojeDia.total : 0, melhorDiaAnterior);
+  // Melhor semana anterior x semana atual.
+  const porSemana = {};
+  const porMes = {};
+  for (const dia of dias) {
+    const data = dataLocalINTEL(dia.data);
+    const chaveSemana = inicioSemanaINTEL(data).getTime();
+    porSemana[chaveSemana] = (porSemana[chaveSemana] || 0) + dia.total;
+    const chaveMes = data.getFullYear() + "-" + data.getMonth();
+    porMes[chaveMes] = (porMes[chaveMes] || 0) + dia.total;
+  }
+  const semanaAtual = porSemana[inicioSemana.getTime()] || 0;
+  const melhorSemanaAnterior = Object.entries(porSemana)
+    .filter(([chave]) => Number(chave) !== inicioSemana.getTime())
+    .reduce((maior, [, total]) => Math.max(maior, total), 0);
+  avaliar("semana", "sua melhor semana", semanaAtual, melhorSemanaAnterior);
+  // Melhor mês anterior x mês atual.
+  const chaveMesAtual = referencia.getFullYear() + "-" + referencia.getMonth();
+  const melhorMesAnterior = Object.entries(porMes)
+    .filter(([chave]) => chave !== chaveMesAtual)
+    .reduce((maior, [, total]) => Math.max(maior, total), 0);
+  avaliar("mes", "seu melhor mês", porMes[chaveMesAtual] || 0, melhorMesAnterior);
+  // Sequência atual (terminando hoje ou ontem) x melhor
+  // sequência anterior a ela.
+  const datas = new Set(dias.map(dia => dia.data));
+  const chaveDe = data =>
+    data.getFullYear() + "-" +
+    String(data.getMonth() + 1).padStart(2, "0") + "-" +
+    String(data.getDate()).padStart(2, "0");
+  let cursor = new Date(referencia);
+  if (!datas.has(chaveDe(cursor))) cursor.setDate(cursor.getDate() - 1);
+  let sequenciaAtual = 0;
+  while (datas.has(chaveDe(cursor))) {
+    sequenciaAtual += 1;
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  if (sequenciaAtual > 0) {
+    const fimAnterior = new Date(cursor);
+    const datasAnteriores = dias
+      .map(dia => dia.data)
+      .filter(dataTexto => dataLocalINTEL(dataTexto) <= fimAnterior);
+    const melhorSequencia = maiorSequenciaDias(datasAnteriores);
+    if (melhorSequencia > sequenciaAtual &&
+        melhorSequencia - sequenciaAtual === 1) {
+      candidatos.push({
+        tipo: "sequencia",
+        rotulo: "sua maior sequência",
+        atual: sequenciaAtual,
+        recorde: melhorSequencia,
+        falta: 1,
+        percentual: Math.round((sequenciaAtual / melhorSequencia) * 100)
+      });
+    }
+  }
+  if (!candidatos.length) return null;
+  candidatos.sort((a, b) => b.percentual - a.percentual);
+  return candidatos[0];
+}
+
+// INTEL item 16: resumo de fim de dia e de semana. Quanto
+// fez, quanto gastou, quanto sobrou e um destaque verdadeiro
+// do próprio histórico. Sem repetir valor de ontem como
+// sugestão: dia não se repete, decisão do Andre.
+function resumoDiaSemanaINTEL(lancamentos, gastos, hoje) {
+  const referencia = hoje ? new Date(hoje) : new Date();
+  referencia.setHours(0, 0, 0, 0);
+  const chaveHoje =
+    referencia.getFullYear() + "-" +
+    String(referencia.getMonth() + 1).padStart(2, "0") + "-" +
+    String(referencia.getDate()).padStart(2, "0");
+  const inicioSemana = inicioSemanaINTEL(referencia);
+  const dias = agruparDiasINTEL(lancamentos);
+  const hojeDia = dias.find(dia => dia.data === chaveHoje) || null;
+  const diasSemana = dias.filter(dia => {
+    const data = dataLocalINTEL(dia.data);
+    return data >= inicioSemana && data <= referencia;
+  });
+  const gastosValidos = (gastos || []).filter(
+    gasto => gasto && dataLocalINTEL(gasto.data)
+  );
+  const gastosHoje = gastosValidos
+    .filter(gasto => gasto.data === chaveHoje)
+    .reduce((soma, gasto) => soma + numeroSeguro(gasto.valor), 0);
+  const gastosSemana = gastosValidos
+    .filter(gasto => {
+      const data = dataLocalINTEL(gasto.data);
+      return data >= inicioSemana && data <= referencia;
+    })
+    .reduce((soma, gasto) => soma + numeroSeguro(gasto.valor), 0);
+  const totalSemana = diasSemana.reduce((soma, dia) => soma + dia.total, 0);
+  // Destaque verdadeiro: hoje é o melhor mesmo-dia-da-semana
+  // do mês (com pelo menos outro igual para comparar), ou o
+  // melhor dia da semana atual.
+  let destaque = null;
+  if (hojeDia && hojeDia.total > 0) {
+    const mesmoDiaMes = dias.filter(dia => {
+      const data = dataLocalINTEL(dia.data);
+      return data.getMonth() === referencia.getMonth() &&
+        data.getFullYear() === referencia.getFullYear() &&
+        diaSemanaINTEL(data) === diaSemanaINTEL(referencia);
+    });
+    if (mesmoDiaMes.length >= 2 &&
+        hojeDia.total >= Math.max(...mesmoDiaMes.map(dia => dia.total))) {
+      destaque = "melhor " + NOMES_DIAS_INTEL[diaSemanaINTEL(referencia)] +
+        " do mês até aqui";
+    }
+  }
+  if (!destaque && diasSemana.length >= 2) {
+    const melhor = [...diasSemana].sort((a, b) => b.total - a.total)[0];
+    if (melhor.total > 0) {
+      destaque = "melhor dia da semana: " +
+        NOMES_DIAS_INTEL[diaSemanaINTEL(dataLocalINTEL(melhor.data))] +
+        " (" + melhor.data.split("-").reverse().join("/") + ")";
+    }
+  }
+  return {
+    temHoje: Boolean(hojeDia),
+    totalHoje: hojeDia ? hojeDia.total : 0,
+    corridasHoje: hojeDia ? hojeDia.corridas : 0,
+    gastosHoje,
+    sobrouHoje: (hojeDia ? hojeDia.total : 0) - gastosHoje,
+    totalSemana,
+    gastosSemana,
+    sobrouSemana: totalSemana - gastosSemana,
+    diasTrabalhadosSemana: diasSemana.length,
+    destaque
+  };
+}
+
+// INTEL item 4: previsão do mês fechando pelo sobrou de
+// verdade. Projeta o faturamento pela frequência real de
+// dias trabalhados (mesma conta realista que já existia) e
+// os gastos pela média de gasto por dia trabalhado do mês,
+// nunca abaixo do que já foi gasto. Custos fixos ficam
+// fora, como o Andre decidiu: aqui entram só os gastos
+// lançados. Estimativa pelo histórico, nunca promessa.
+function previsaoMesSobrouINTEL(lancamentos, gastos, hoje) {
+  const referencia = hoje ? new Date(hoje) : new Date();
+  referencia.setHours(0, 0, 0, 0);
+  const mes = referencia.getMonth();
+  const ano = referencia.getFullYear();
+  const diasNoMes = new Date(ano, mes + 1, 0).getDate();
+  const diasDecorridos = referencia.getDate();
+  const diasMes = agruparDiasINTEL(lancamentos).filter(dia => {
+    const data = dataLocalINTEL(dia.data);
+    return data.getMonth() === mes && data.getFullYear() === ano &&
+      data <= referencia;
+  });
+  const faturamentoMes = diasMes.reduce((soma, dia) => soma + dia.total, 0);
+  const diasTrabalhados = diasMes.length;
+  const gastosMes = (gastos || [])
+    .filter(gasto => {
+      const data = gasto && dataLocalINTEL(gasto.data);
+      return data && data.getMonth() === mes &&
+        data.getFullYear() === ano && data <= referencia;
+    })
+    .reduce((soma, gasto) => soma + numeroSeguro(gasto.valor), 0);
+  if (!diasTrabalhados || faturamentoMes <= 0) {
+    return {
+      semDados: true,
+      faturamentoMes, gastosMes, diasTrabalhados,
+      projecaoFaturamento: faturamentoMes,
+      projecaoGastos: gastosMes,
+      projecaoSobrou: faturamentoMes - gastosMes,
+      apertado: false,
+      confianca: "baixa"
+    };
+  }
+  const projecaoFaturamento = projecaoMesRealista(
+    faturamentoMes, diasTrabalhados, diasDecorridos, diasNoMes
+  );
+  const mediaDiaria = faturamentoMes / diasTrabalhados;
+  const diasPrevistos = mediaDiaria > 0
+    ? Math.min(diasNoMes, Math.max(diasTrabalhados,
+        Math.round(projecaoFaturamento / mediaDiaria)))
+    : diasTrabalhados;
+  const gastoPorDiaTrabalhado = gastosMes / diasTrabalhados;
+  const projecaoGastos = Math.max(
+    gastosMes, gastoPorDiaTrabalhado * diasPrevistos
+  );
+  const projecaoSobrou = projecaoFaturamento - projecaoGastos;
+  return {
+    semDados: false,
+    faturamentoMes,
+    gastosMes,
+    diasTrabalhados,
+    diasPrevistos,
+    projecaoFaturamento,
+    projecaoGastos,
+    projecaoSobrou,
+    apertado:
+      projecaoSobrou < 0 ||
+      (projecaoFaturamento > 0 &&
+        projecaoSobrou < projecaoFaturamento * 0.10),
+    confianca: diasTrabalhados >= 8 ? "média" : "baixa"
+  };
+}
+
+// INTEL item 18: assistente com prioridades de verdade.
+// Recebe os avisos candidatos (meta, ranking, gasto fora do
+// padrão, vencimento, recorde) e devolve só o mais
+// importante, com o Farol verde/amarelo/vermelho/neutro da
+// classe dele. Um aviso por vez, sem pilha de cobrança.
+function escolherAvisoAssistenteINTEL(candidatos) {
+  const validos = (candidatos || []).filter(
+    candidato => candidato && candidato.titulo
+  );
+  if (!validos.length) return null;
+  const escolhido = [...validos].sort(
+    (a, b) => numeroSeguro(b.prioridade) - numeroSeguro(a.prioridade)
+  )[0];
+  const farol =
+    escolhido.classe === "assistente-verde" ? "verde"
+    : escolhido.classe === "assistente-amarelo" ? "amarelo"
+    : escolhido.classe === "assistente-vermelho" ? "vermelho"
+    : "neutro";
+  return { ...escolhido, farol };
+}
 // INTEL-FIM
 
 
@@ -1507,11 +1810,17 @@ function atualizarInteligenciaHome() {
   const caixaDias = document.getElementById("intelDias");
   const caixaHorarios = document.getElementById("intelHorarios");
   const caixaOrigens = document.getElementById("intelOrigens");
+  // INTEL itens 19 e 16: perfil de trabalho e resumo do
+  // dia/semana no mesmo cartão, junto de melhores dias.
+  const caixaPerfil = document.getElementById("intelPerfil");
+  const caixaResumo = document.getElementById("intelResumo");
   if (!caixaDias || !caixaHorarios || !caixaOrigens) return;
   if (!usuarioAtual) {
     caixaDias.innerText = "Entre para ver sua inteligência.";
     caixaHorarios.innerText = "";
     caixaOrigens.innerText = "";
+    if (caixaPerfil) caixaPerfil.innerText = "";
+    if (caixaResumo) caixaResumo.innerText = "";
     return;
   }
   const minhas = minhasCorridasINTEL();
@@ -1563,8 +1872,7 @@ function atualizarInteligenciaHome() {
   if (!rendimento.origens.length) {
     caixaOrigens.innerText =
       "💰 Sem lançamentos nas últimas 4 semanas para comparar Uber, 99 e Particular.";
-    return;
-  }
+  } else {
   // VISUAL item 7: cada origem vira uma linha com nome de um
   // lado e valores alinhados do outro; a que rende mais por
   // hora ganha destaque verde. Mesmos números de antes.
@@ -1597,6 +1905,67 @@ function atualizarInteligenciaHome() {
       '<p class="visual-intel-nota">ℹ️ Quando duas origens dividem o mesmo dia e horário, o ganho/hora é aproximado.</p>';
   }
   caixaOrigens.innerHTML = textoOrigens;
+  }
+
+  // INTEL item 19: seu padrão de trabalho, montado sozinho
+  // pelo histórico. Poucas semanas = ainda aprendendo.
+  if (caixaPerfil) {
+    const perfil = perfilTrabalhoINTEL(minhas, new Date());
+    if (!perfil.totalDias) {
+      caixaPerfil.innerText =
+        "🌱 Lance seus dias e eu monto seu padrão de trabalho sozinho.";
+    } else if (!perfil.suficiente) {
+      caixaPerfil.innerText =
+        `🌱 Ainda estou aprendendo seu padrão: ${perfil.totalDias} dia(s) lançado(s), ` +
+        `${perfil.semanasObservadas} semana(s) completa(s). Com 3 semanas eu aponto seus dias típicos sem chutar.`;
+    } else {
+      const nomes = lista =>
+        lista.map(d => NOMES_DIAS_INTEL[d]).join(", ");
+      let textoPerfil =
+        `🗓️ Você costuma trabalhar ${perfil.diasTipicosSemana.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} dias por semana` +
+        (perfil.diasTipicos.length
+          ? `, principalmente ${nomes(perfil.diasTipicos)}`
+          : "") +
+        (perfil.diasFolgaTipicos.length
+          ? `. Folga típica: ${nomes(perfil.diasFolgaTipicos)}`
+          : "") +
+        ".";
+      if (perfil.horasPorDia !== null) {
+        textoPerfil +=
+          ` Média de ${perfil.horasPorDia.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}h por dia trabalhado.`;
+      }
+      if (perfil.origemPrincipal) {
+        textoPerfil +=
+          ` Origem principal nas últimas 4 semanas: ${perfil.origemPrincipal.origem} (${perfil.origemPrincipal.percentual}% do total).`;
+      }
+      caixaPerfil.innerText = textoPerfil;
+    }
+  }
+
+  // INTEL item 16: resumo de fim de dia e de semana, curto
+  // e verdadeiro, sem repetir valor de ontem como sugestão.
+  if (caixaResumo) {
+    const meusGastosResumo = (gastosFirebase || []).filter(
+      gasto => gasto && (!gasto.uid || gasto.uid === usuarioAtual.uid)
+    );
+    const resumo = resumoDiaSemanaINTEL(minhas, meusGastosResumo, new Date());
+    if (!resumo.temHoje && resumo.totalSemana <= 0) {
+      caixaResumo.innerText =
+        "📋 Lance o dia de hoje e eu fecho seu resumo aqui.";
+    } else {
+      let textoResumo = resumo.temHoje
+        ? `📋 Hoje: ${formatarMoeda(resumo.totalHoje)} em ${resumo.corridasHoje} corrida(s), ` +
+          `sobrou ${formatarMoeda(resumo.sobrouHoje)} depois dos gastos de hoje. `
+        : "📋 Hoje ainda sem lançamento. ";
+      textoResumo +=
+        `Semana: ${formatarMoeda(resumo.totalSemana)} em ${resumo.diasTrabalhadosSemana} dia(s), ` +
+        `sobrou ${formatarMoeda(resumo.sobrouSemana)} depois dos gastos da semana.`;
+      if (resumo.destaque) {
+        textoResumo += ` Destaque: ${resumo.destaque}.`;
+      }
+      caixaResumo.innerText = textoResumo;
+    }
+  }
 }
 
 
@@ -3986,6 +4355,7 @@ function obterInsightRanking(dados) {
   if (dados.posicao === 1) {
     return {
       prioridade: 75,
+      tipo: "ranking",
       titulo: "🏆 Você lidera a semana!",
       linha1:
         dados.vantagem > 0
@@ -4000,6 +4370,7 @@ function obterInsightRanking(dados) {
   if (dados.posicao === 2) {
     return {
       prioridade: 80,
+      tipo: "ranking",
       titulo: "🥈 Você está perto da liderança",
       linha1:
         `Faltam ${formatarMoeda(dados.faltaPrimeiro)} para alcançar o 1º lugar.`,
@@ -4012,6 +4383,7 @@ function obterInsightRanking(dados) {
   if (dados.faltaAcima > 0) {
     return {
       prioridade: 60,
+      tipo: "ranking",
       titulo: `🏁 Você está em ${dados.posicao}º lugar`,
       linha1:
         `Faltam ${formatarMoeda(dados.faltaAcima)} para subir uma posição.`,
@@ -4570,7 +4942,23 @@ function atualizarAssistenteMMS() {
   let insightEl =
     document.getElementById("assistenteInsight1");
 
+  // INTEL item 18: selo do Farol do aviso escolhido.
+  let farolEl =
+    document.getElementById("assistenteFarol");
+
   if (!tituloEl || !linha1El || !linha2El) return;
+
+  const mostrarFarolINTEL = farol => {
+    if (!farolEl) return;
+    const selos = {
+      verde: "🟢 Farol verde",
+      amarelo: "🟡 Farol amarelo",
+      vermelho: "🔴 Farol vermelho",
+      neutro: "⚪ Farol neutro"
+    };
+    farolEl.innerText = selos[farol] || selos.neutro;
+    farolEl.style.display = "";
+  };
 
   if (cardAssistente) {
     cardAssistente.classList.remove(
@@ -4815,10 +5203,131 @@ if (posicaoUsuario >= 0) {
   }
 }
 
+// INTEL itens 18 e 17: candidatos a aviso do assistente.
+// Só o mais importante vira o aviso principal do cartão,
+// com o Farol da classe dele. Recorde perto (17) entra na
+// disputa e, se não for o principal, pode aparecer na
+// faixa, sem pilha de cobrança.
+let insightMeta =
+  obterInsightMeta(
+    meta,
+    totalSemana,
+    projecaoFinal,
+    metaReal,
+    necessarioPorDia,
+    diasRestantes,
+    // VISUAL-FIX: a explicação da falta fica só na linha
+    // de inteligência, sem repetir no topo do cartão.
+    meta > 0 && faltaParaMeta > 0 && faltaIntel.diasEsperados > 0
+  );
+let insightRanking =
+  obterInsightRanking(dadosInsight);
+
+const recordePerto =
+  recordePertoINTEL(minhasTodasIntel, hoje);
+let insightRecorde = null;
+if (recordePerto) {
+  insightRecorde = {
+    prioridade: 72,
+    tipo: "recorde",
+    titulo: "🏅 Recorde perto de bater",
+    linha1: recordePerto.tipo === "sequencia"
+      ? `Sua sequência está em ${recordePerto.atual} dias. Mais 1 dia e você iguala ${recordePerto.rotulo} (${recordePerto.recorde} dias).`
+      : `Faltam ${formatarMoeda(recordePerto.falta)} para igualar ${recordePerto.rotulo} (${formatarMoeda(recordePerto.recorde)}). Você já fez ${recordePerto.percentual}% dele.`,
+    linha2: "Sem pressão: é só para você enxergar o quanto está perto.",
+    classe: "assistente-amarelo"
+  };
+}
+
+// INTEL item 18: gasto fora do padrão (item 11) como
+// candidato, só o maior, sem repetir a lista de avisos.
+let insightGasto = null;
+try {
+  const foraPadraoAssistente = gastoForaPadraoINTEL(
+    (gastosFirebase || []).filter(
+      gasto => gasto && (!gasto.uid || gasto.uid === usuarioAtual.uid)
+    ),
+    hoje
+  );
+  if (foraPadraoAssistente.alertas.length) {
+    const alertaGasto = foraPadraoAssistente.alertas[0];
+    const nomeCategoria =
+      (typeof NOMES_CATEGORIAS_GASTOS_GH !== "undefined" &&
+        NOMES_CATEGORIAS_GASTOS_GH[alertaGasto.categoria]) ||
+      alertaGasto.categoria;
+    insightGasto = {
+      prioridade: 88,
+      tipo: "gasto",
+      titulo: "💰 Gasto fora do seu padrão",
+      linha1:
+        `${nomeCategoria} esta semana está ${alertaGasto.percentualAcima}% acima do seu normal ` +
+        `(${formatarMoeda(alertaGasto.atual)} contra média de ${formatarMoeda(alertaGasto.mediaSemanal)}).`,
+      linha2: "Vale conferir: rodou mais, o preço subiu ou foi um gasto único?",
+      classe: "assistente-amarelo"
+    };
+  }
+} catch (erroGastoAssistente) {
+  console.warn("INTEL item 18: gasto fora do padrão indisponível", erroGastoAssistente);
+}
+
+// INTEL item 18: vencimento de custo fixo próximo como
+// candidato. Custo fixo continua só lembrete, fora do
+// lucro; aqui é aviso de caixa, não conta nova.
+let insightVencimento = null;
+try {
+  const hojeMeiaNoite = new Date(hoje);
+  hojeMeiaNoite.setHours(0, 0, 0, 0);
+  let maisProximo = null;
+  for (const custo of custosFixosFirebase || []) {
+    if (!custo || custo.ativo === false || !custo.proximoVencimento) continue;
+    const venc = dataLocalINTEL(custo.proximoVencimento);
+    if (!venc) continue;
+    const dias = Math.round((venc - hojeMeiaNoite) / 86400000);
+    if (dias > 3) continue;
+    if (!maisProximo || dias < maisProximo.dias) {
+      maisProximo = { custo, dias };
+    }
+  }
+  if (maisProximo) {
+    const { custo, dias } = maisProximo;
+    const quando = dias < 0
+      ? `venceu há ${Math.abs(dias)} ${Math.abs(dias) === 1 ? "dia" : "dias"}`
+      : dias === 0 ? "vence hoje"
+      : `vence em ${dias} ${dias === 1 ? "dia" : "dias"}`;
+    insightVencimento = {
+      prioridade: dias <= 1 ? 97 : 84,
+      tipo: "vencimento",
+      titulo: "🧾 Vencimento chegando",
+      linha1:
+        `${custo.nome || "Custo fixo"} ${quando} (${formatarMoeda(custo.valorPadrao || 0)}).`,
+      linha2: "Lembrete de caixa: custo fixo continua fora do lucro do MMS.",
+      classe: dias <= 1 ? "assistente-vermelho" : "assistente-amarelo"
+    };
+  }
+} catch (erroVencimentoAssistente) {
+  console.warn("INTEL item 18: vencimento indisponível", erroVencimentoAssistente);
+}
+
+let melhorInsight = escolherAvisoAssistenteINTEL([
+  insightMeta,
+  insightRanking,
+  insightRecorde,
+  insightGasto,
+  insightVencimento
+]);
+
 if (insightEl) {
-  // VISUAL-FIX: faixa vazia fica escondida, sem espaço sobrando.
-  let textoFaixa =
-    gerarInsightAssistente(dadosInsight);
+  // INTEL itens 17 e 18: a faixa mostra no máximo um
+  // destaque secundário (ranking perto ou recorde perto),
+  // e nunca repete o aviso principal do cartão.
+  let textoFaixa = gerarInsightAssistente(dadosInsight);
+  if (!textoFaixa && insightRecorde &&
+      (!melhorInsight || melhorInsight.tipo !== "recorde")) {
+    textoFaixa = "🏅 " + insightRecorde.linha1;
+  }
+  if (melhorInsight && melhorInsight.tipo === "ranking") {
+    textoFaixa = "";
+  }
   insightEl.innerText = textoFaixa;
   insightEl.style.display =
     textoFaixa ? "" : "none";
@@ -4843,25 +5352,10 @@ if (insightInicio) {
       insightInicio.classe
     );
   }
+  mostrarFarolINTEL("neutro");
 
   return;
 }
-  let insightMeta =
-  obterInsightMeta(
-    meta,
-    totalSemana,
-    projecaoFinal,
-    metaReal,
-    necessarioPorDia,
-    diasRestantes,
-    // VISUAL-FIX: a explicação da falta fica só na linha
-    // de inteligência, sem repetir no topo do cartão.
-    meta > 0 && faltaParaMeta > 0 && faltaIntel.diasEsperados > 0
-  );
-  let insightRanking =
-  obterInsightRanking(dadosInsight);
-
-let melhorInsight = insightMeta;
 
 if (melhorInsight) {
 
@@ -4874,6 +5368,7 @@ if (melhorInsight) {
       melhorInsight.classe
     );
   }
+  mostrarFarolINTEL(melhorInsight.farol);
 
   return;
 }
@@ -14904,6 +15399,43 @@ if (fechamentoGastoLucro) {
 if (fechamentoGastoMargem) {
   fechamentoGastoMargem.innerText =
     margemMesFinanceiro + "%";
+}
+
+// INTEL item 4: previsão do mês fechando pelo sobrou de
+// verdade, ao lado da projeção de faturamento. Só no
+// período "mês"; em semana/geral a caixa some para não
+// misturar períodos. Custos fixos fora, como decidido.
+let caixaPrevisaoMes =
+  document.getElementById("fechamentoPrevisaoSobrou");
+if (caixaPrevisaoMes) {
+  if (periodo !== "mes" || !usuarioAtual) {
+    caixaPrevisaoMes.style.display = "none";
+    caixaPrevisaoMes.innerHTML = "";
+  } else {
+    const previsaoMes = previsaoMesSobrouINTEL(
+      minhasCorridasINTEL(),
+      (gastosFirebase || []).filter(
+        gasto => gasto && (!gasto.uid || gasto.uid === usuarioAtual.uid)
+      ),
+      hoje
+    );
+    caixaPrevisaoMes.style.display = "";
+    if (previsaoMes.semDados) {
+      caixaPrevisaoMes.innerText =
+        "🔮 Lance seus dias deste mês e eu projeto quanto tende a sobrar depois dos gastos.";
+    } else {
+      caixaPrevisaoMes.innerHTML =
+        `<strong>🔮 Se o mês seguir seu ritmo:</strong> ` +
+        `faturamento perto de <strong class="visual-valor">${formatarMoeda(previsaoMes.projecaoFaturamento)}</strong>, ` +
+        `gastos perto de <strong class="visual-valor">${formatarMoeda(previsaoMes.projecaoGastos)}</strong> e ` +
+        `<strong class="visual-valor">sobrou perto de ${formatarMoeda(previsaoMes.projecaoSobrou)}</strong> ` +
+        `(confiança ${previsaoMes.confianca}, ${previsaoMes.diasTrabalhados} dia(s) trabalhado(s) até aqui).` +
+        (previsaoMes.apertado
+          ? " ⚠️ Nesse ritmo o mês tende a fechar apertado; vale olhar os gastos com calma."
+          : "") +
+        `<br><small>Estimativa pelo seu histórico, não é promessa. Custos fixos ficam fora desta conta, como você decidiu.</small>`;
+    }
+  }
 }
 let comparacaoGastoAtual =
   document.getElementById(

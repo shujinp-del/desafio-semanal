@@ -7,7 +7,7 @@
 
   <!-- TELA-FIX: versão no endereço força script e estilo novos
        juntos com este HTML, sem mistura com cache antigo. -->
-  <link rel="stylesheet" href="style.css?v=mms-v29">
+  <link rel="stylesheet" href="style.css?v=mms-v30">
   <link rel="manifest" href="manifest.json">
   <!-- VISUAL3 item 22: favicon e ícone leves, de verdade. -->
   <link rel="icon" href="favicon.ico" sizes="any">
@@ -267,6 +267,14 @@
         📊 Resumo do dia em análise.
       </p>
 
+      <!-- INTEL item 18: selo do Farol do aviso mais
+           importante do assistente (um aviso por vez). -->
+      <p
+        id="assistenteFarol"
+        class="assistente-farol"
+        style="display:none;"
+      ></p>
+
       <!-- INTEL itens 1 e 2: projeção em cenários com
            confiança e quanto falta por dia trabalhado/hora.
            Previsão pelo histórico, nunca promessa. -->
@@ -460,6 +468,21 @@
     <div class="visual-intel-parte">
       <h4 class="visual-intel-titulo">Origem que rende mais</h4>
       <div id="intelOrigens" class="intel-linha intel-origens"></div>
+    </div>
+    <!-- INTEL item 19: padrão de trabalho montado sozinho
+         pelo histórico, junto de melhores dias. -->
+    <div class="visual-intel-parte">
+      <h4 class="visual-intel-titulo">Seu padrão de trabalho</h4>
+      <p id="intelPerfil" class="intel-linha">
+        🌱 Ainda estou aprendendo seu padrão.
+      </p>
+    </div>
+    <!-- INTEL item 16: resumo de fim de dia e de semana. -->
+    <div class="visual-intel-parte">
+      <h4 class="visual-intel-titulo">Resumo do dia e da semana</h4>
+      <p id="intelResumo" class="intel-linha">
+        📋 Lance o dia de hoje e eu fecho seu resumo aqui.
+      </p>
     </div>
   </div>
 
@@ -1418,6 +1441,14 @@
       <strong id="fechamentoGastoMargem">0%</strong>
     </div>
   </div>
+
+  <!-- INTEL item 4: previsão do mês pelo sobrou depois
+       dos gastos, ao lado dos números do fechamento. -->
+  <p
+    id="fechamentoPrevisaoSobrou"
+    class="fechamento-previsao-sobrou"
+    style="display:none;"
+  ></p>
 </div>
 <div class="card comparacao-gastos-premium">
   <h2>📊 Comparação de Gastos</h2>
@@ -2316,7 +2347,7 @@ Sua coleção de medalhas e pódios conquistados no MMS.
 
   <!-- ENXUGAR-FIX: Chart.js pré-carrega em segundo plano após o login;
        abrir a tela Gráfico (versão fixa, no script.js). -->
-  <script type="module" src="script.js?v=mms-v29"></script>
+  <script type="module" src="script.js?v=mms-v30"></script>
 
 </body>
 </html>

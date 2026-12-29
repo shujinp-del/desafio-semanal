@@ -9334,3 +9334,30 @@ html, body { overflow-x: hidden; overflow-x: clip; }
   .adicionar-grupo-ja,
   .adicionar-grupo-outro { margin-left: 58px; }
 }
+
+/* INTEL nova leva (29/12/2026, itens 19, 18, 16, 17 e 4):
+   selo do Farol no assistente e previsão do sobrou no
+   fechamento. Só aparência, identidade mantida, caixas
+   com box-sizing próprio para não estourar no celular. */
+.assistente-farol {
+  box-sizing: border-box;
+  display: inline-block;
+  max-width: 100%;
+  margin: 8px 0 0;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255,255,255,.18);
+  font-size: .8rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.fechamento-previsao-sobrou {
+  box-sizing: border-box;
+  min-width: 0;
+  margin: 12px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255,255,255,.10);
+  font-size: .92rem;
+  line-height: 1.55;
+  overflow-wrap: break-word;
+}
