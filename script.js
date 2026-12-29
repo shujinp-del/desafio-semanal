@@ -2957,15 +2957,44 @@ function atualizarPiorDia() {
 
 // LIMPEZA1 (29/12/2026): atualizarFechamentoMensal removida, sem nenhuma chamada.
 async function atualizarAdmin() {
-  // ADMIN-FIX (28/12/2026): lista com pendentes primeiro e
-  // erro visível na tela (antes, se a leitura falhasse, a
-  // lista ficava vazia sem explicação).
+  // ADMIN-ARRUMADO (29/12/2026): pendentes primeiro e em
+  // destaque com Aprovar; quem já está ativo fica recolhido
+  // em "Motoristas ativos", sem botão Aprovar e com as ações
+  // perigosas dentro de "Gerenciar". Sem pendente, o
+  // contador do Mais some e o painel diz que ninguém aguarda.
   let lista = document.getElementById("listaAdminUsuarios");
+  let resumo = document.getElementById("resumoAdminPendentes");
+  let contador = document.getElementById("contadorAdminPendentes");
+
+  function mostrarContadorAdmin(totalPendentes) {
+    if (contador) {
+      if (totalPendentes > 0) {
+        contador.textContent =
+          "⏳ " + totalPendentes +
+          (totalPendentes === 1
+            ? " aguardando aprovação"
+            : " aguardando aprovação");
+        contador.style.display = "inline-block";
+      } else {
+        contador.textContent = "";
+        contador.style.display = "none";
+      }
+    }
+    if (resumo) {
+      resumo.textContent = totalPendentes > 0
+        ? "⏳ " + totalPendentes +
+          (totalPendentes === 1
+            ? " motorista aguardando aprovação."
+            : " motoristas aguardando aprovação.")
+        : "✅ Ninguém aguardando aprovação.";
+    }
+  }
 
   if (!lista) return;
 
   if (!usuarioEhAdmin()) {
     lista.innerHTML = "<li>Acesso restrito.</li>";
+    mostrarContadorAdmin(0);
     return;
   }
 
@@ -2979,39 +3008,114 @@ async function atualizarAdmin() {
       usuarios.push({ id: docSnap.id, ...docSnap.data() });
     });
 
-    usuarios.sort((a, b) =>
-      (a.status === "pendente" ? 0 : 1) -
-      (b.status === "pendente" ? 0 : 1)
+    let pendentes = usuarios.filter(u => u.status === "pendente");
+    let ativos = usuarios.filter(u => u.status === "ativo");
+    let outros = usuarios.filter(
+      u => u.status !== "pendente" && u.status !== "ativo"
     );
+
+    mostrarContadorAdmin(pendentes.length);
 
     if (!usuarios.length) {
       lista.innerHTML = "<li>Nenhum usuário cadastrado.</li>";
       return;
     }
 
-    lista.innerHTML = "";
+    function dadosUsuarioAdmin(usuario) {
+      return `
+          <div class="posicao">👤 ${escaparHtmlGRAFICO2(usuario.nomeExibicao || usuario.email || "sem email")}</div>
+          <div>📧 ${escaparHtmlGRAFICO2(usuario.email || "sem email")}</div>
+          <div>Status: <strong>${escaparHtmlGRAFICO2(usuario.status || "-")}</strong></div>
+          <div>Papel: <strong>${escaparHtmlGRAFICO2(usuario.papel || "-")}</strong></div>`;
+    }
 
-    usuarios.forEach(usuario => {
-      let id = usuario.id;
+    function acoesGerenciarAdmin(usuario) {
+      let id = escaparHtmlGRAFICO2(usuario.id);
+      let botoes = "";
 
-      lista.innerHTML += `
-        <li>
-          <div class="posicao">👤 ${usuario.nomeExibicao || usuario.email || "sem email"}</div>
-          <br>
-          <div>📧 ${usuario.email || "sem email"}</div>
-          <div>Status: <strong>${usuario.status || "-"}</strong></div>
-          <div>Papel: <strong>${usuario.papel || "-"}</strong></div>
-          <br>
+      if (usuario.status !== "bloqueado") {
+        botoes += `
+          <button class="secundario" onclick="bloquearUsuario('${id}')">🚫 Bloquear</button>`;
+      }
+      if (usuario.papel !== "admin") {
+        botoes += `
+          <button class="secundario" onclick="tornarAdmin('${id}')">👑 Tornar admin</button>`;
+      } else {
+        botoes += `
+          <button class="secundario" onclick="removerAdmin('${id}')">⬇️ Remover admin</button>`;
+      }
+      botoes += `
+          <button class="secundario admin-acao-perigosa" onclick="excluirConta('${id}', '${escaparHtmlGRAFICO2(usuario.email || "")}')">🗑️ Excluir conta</button>`;
+
+      return `
+        <details class="admin-gerenciar">
+          <summary>⚙️ Gerenciar</summary>
+          ${botoes}
+        </details>`;
+    }
+
+    let html = "";
+
+    if (pendentes.length) {
+      html += `
+        <li class="admin-grupo-titulo">⏳ Aguardando aprovação (${pendentes.length})</li>`;
+      pendentes.forEach(usuario => {
+        let id = escaparHtmlGRAFICO2(usuario.id);
+        html += `
+        <li class="admin-usuario-pendente">
+          ${dadosUsuarioAdmin(usuario)}
           <button onclick="aprovarUsuario('${id}')">✅ Aprovar</button>
-          <button onclick="bloquearUsuario('${id}')">🚫 Bloquear</button>
-          <button onclick="tornarAdmin('${id}')">👑 Tornar admin</button>
-          <button onclick="removerAdmin('${id}')">⬇️ Remover admin</button>
-          <button onclick="excluirConta('${id}', '${usuario.email || ""}')">🗑️ Excluir conta</button>
-        </li>
-      `;
-    });
+          ${acoesGerenciarAdmin(usuario)}
+        </li>`;
+      });
+    }
+
+    if (ativos.length) {
+      html += `
+        <li class="admin-grupo-recolhido">
+          <details>
+            <summary>✅ Motoristas ativos (${ativos.length})</summary>
+            <ul class="lista-admin-usuarios admin-sublista">`;
+      ativos.forEach(usuario => {
+        html += `
+              <li>
+                ${dadosUsuarioAdmin(usuario)}
+                ${acoesGerenciarAdmin(usuario)}
+              </li>`;
+      });
+      html += `
+            </ul>
+          </details>
+        </li>`;
+    }
+
+    if (outros.length) {
+      html += `
+        <li class="admin-grupo-recolhido">
+          <details>
+            <summary>🚫 Bloqueados e outros (${outros.length})</summary>
+            <ul class="lista-admin-usuarios admin-sublista">`;
+      outros.forEach(usuario => {
+        let id = escaparHtmlGRAFICO2(usuario.id);
+        html += `
+              <li>
+                ${dadosUsuarioAdmin(usuario)}
+                <button onclick="aprovarUsuario('${id}')">✅ Reativar</button>
+                ${acoesGerenciarAdmin(usuario)}
+              </li>`;
+      });
+      html += `
+            </ul>
+          </details>
+        </li>`;
+    }
+
+    lista.innerHTML = html;
   } catch (erro) {
     console.error("ADMIN-FIX: falha ao listar usuários", erro);
+    if (resumo) {
+      resumo.textContent = "⚠️ Não consegui conferir quem aguarda aprovação.";
+    }
     lista.innerHTML =
       "<li>⚠️ Não consegui carregar os usuários. " +
       "Confira a conexão e toque em Atualizar lista.</li>";

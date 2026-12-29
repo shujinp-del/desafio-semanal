@@ -9361,3 +9361,67 @@ html, body { overflow-x: hidden; overflow-x: clip; }
   line-height: 1.55;
   overflow-wrap: break-word;
 }
+
+/* ADMIN-ARRUMADO (29/12/2026): pendentes em destaque,
+   ativos/bloqueados recolhidos, contador só com pendente.
+   Box-sizing próprio para não estourar no celular. */
+.admin-contador-pendentes {
+  box-sizing: border-box;
+  display: inline-block;
+  max-width: 100%;
+  margin-left: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255,255,255,.22);
+  font-size: .78rem;
+  font-weight: 700;
+  line-height: 1.35;
+  vertical-align: middle;
+}
+.lista-admin-usuarios .admin-grupo-titulo {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 10px 0 4px;
+  border-bottom: none;
+  font-weight: 800;
+  overflow-wrap: break-word;
+}
+.lista-admin-usuarios .admin-usuario-pendente {
+  box-sizing: border-box;
+  min-width: 0;
+  margin: 8px 0;
+  padding: 12px;
+  border: 1px solid rgba(249,115,22,.55);
+  border-radius: 14px;
+  background: rgba(249,115,22,.10);
+  overflow-wrap: anywhere;
+}
+.lista-admin-usuarios .admin-grupo-recolhido {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 10px 0;
+  overflow-wrap: anywhere;
+}
+.lista-admin-usuarios .admin-grupo-recolhido > details > summary,
+.admin-gerenciar > summary {
+  cursor: pointer;
+  font-weight: 700;
+  padding: 8px 0;
+}
+.lista-admin-usuarios .admin-sublista {
+  margin: 0;
+  padding-left: 4px;
+}
+.admin-gerenciar {
+  box-sizing: border-box;
+  min-width: 0;
+  margin-top: 6px;
+}
+.admin-gerenciar button {
+  display: block;
+  width: 100%;
+  margin: 6px 0 0;
+}
+.lista-admin-usuarios .admin-acao-perigosa {
+  opacity: .85;
+}

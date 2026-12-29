@@ -7,7 +7,7 @@
 
   <!-- TELA-FIX: versão no endereço força script e estilo novos
        juntos com este HTML, sem mistura com cache antigo. -->
-  <link rel="stylesheet" href="style.css?v=mms-v31">
+  <link rel="stylesheet" href="style.css?v=mms-v32">
   <link rel="manifest" href="manifest.json">
   <!-- VISUAL3 item 22: favicon e ícone leves, de verdade. -->
   <link rel="icon" href="favicon.ico" sizes="any">
@@ -666,6 +666,7 @@
 
     <button onclick="abrirTela('adminTela')">
       Abrir painel admin
+      <span id="contadorAdminPendentes" class="admin-contador-pendentes" style="display:none;"></span>
     </button>
 
     <!-- ENXUGAR: migração do admin roda uma vez; este botão
@@ -687,8 +688,8 @@
 
   <div class="card">
     <h2>👥 Usuários</h2>
-    <p class="subtitulo">
-      Quem está pendente aparece primeiro.
+    <p class="subtitulo" id="resumoAdminPendentes">
+      Carregando quem está aguardando aprovação...
     </p>
     <ul id="listaAdminUsuarios" class="lista-admin-usuarios">
       <li>Carregando usuários...</li>
@@ -2343,7 +2344,7 @@ Sua coleção de medalhas e pódios conquistados no MMS.
 
   <!-- ENXUGAR-FIX: Chart.js pré-carrega em segundo plano após o login;
        abrir a tela Gráfico (versão fixa, no script.js). -->
-  <script type="module" src="script.js?v=mms-v31"></script>
+  <script type="module" src="script.js?v=mms-v32"></script>
 
 </body>
 </html>
