@@ -9425,3 +9425,15 @@ html, body { overflow-x: hidden; overflow-x: clip; }
 .lista-admin-usuarios .admin-acao-perigosa {
   opacity: .85;
 }
+
+
+/* INSTALAVEL (01/01/2027): cartao de instalacao no login. */
+.instalar-mms p {
+  margin: 6px 0 12px;
+}
+.instalar-mms-ajuda {
+  margin-top: 10px;
+  font-size: .9rem;
+  line-height: 1.45;
+  opacity: .9;
+}

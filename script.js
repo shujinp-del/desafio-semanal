@@ -15409,3 +15409,73 @@ window.excluirCustoFixo =
   window.excluirReservaCarro = excluirReservaCarro;
   window.mudarSubabaGastos =
   mudarSubabaGastos;
+
+// ============================================================
+// INSTALAVEL (01/01/2027) - semana 1 dos primeiros testadores
+// O manifest e os icones ja existiam, mas o sw.js nunca era
+// registrado: sem isso o Chrome nao oferece instalar o MMS.
+// Aqui: registra o service worker, guarda o convite de
+// instalacao do navegador e liga os botoes "Instalar o MMS"
+// (login e Mais > Configuracoes). Se o navegador nao oferecer
+// o convite, mostra o caminho manual. Ja instalado, os botoes
+// somem para nao parecer tarefa pendente.
+// ============================================================
+let conviteInstalacaoMMS = null;
+
+function mmsJaInstalado() {
+  return window.matchMedia("(display-mode: standalone)").matches
+    || window.navigator.standalone === true;
+}
+
+function esconderInstalarMMS() {
+  const cartao = document.getElementById("instalarMmsCard");
+  if (cartao) cartao.style.display = "none";
+  const botaoMais = document.getElementById("btnInstalarMmsMais");
+  if (botaoMais) botaoMais.style.display = "none";
+}
+
+function mostrarAjudaInstalarMMS() {
+  const ehIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const texto = ehIOS
+    ? "No iPhone: toque em Compartilhar (o quadradinho com seta) e depois em \"Adicionar à Tela de Início\"."
+    : "No Android: toque nos três pontinhos do navegador (⋮) e depois em \"Instalar app\" ou \"Adicionar à tela inicial\".";
+  ["instalarMmsAjuda", "instalarMmsAjudaMais"].forEach(function(id) {
+    const el = document.getElementById(id);
+    if (el) { el.textContent = texto; el.style.display = "block"; }
+  });
+}
+
+window.instalarMMS = async function() {
+  if (mmsJaInstalado()) { esconderInstalarMMS(); return; }
+  if (!conviteInstalacaoMMS) { mostrarAjudaInstalarMMS(); return; }
+  conviteInstalacaoMMS.prompt();
+  const escolha = await conviteInstalacaoMMS.userChoice;
+  conviteInstalacaoMMS = null;
+  if (escolha && escolha.outcome === "accepted") {
+    esconderInstalarMMS();
+  } else {
+    mostrarAjudaInstalarMMS();
+  }
+};
+
+window.addEventListener("beforeinstallprompt", function(evento) {
+  evento.preventDefault();
+  conviteInstalacaoMMS = evento;
+});
+
+window.addEventListener("appinstalled", function() {
+  conviteInstalacaoMMS = null;
+  esconderInstalarMMS();
+});
+
+if (mmsJaInstalado()) {
+  esconderInstalarMMS();
+}
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", function() {
+    navigator.serviceWorker.register("./sw.js").catch(function(erro) {
+      console.warn("MMS: service worker nao registrou:", erro);
+    });
+  });
+}

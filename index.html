@@ -7,7 +7,7 @@
 
   <!-- TELA-FIX: versão no endereço força script e estilo novos
        juntos com este HTML, sem mistura com cache antigo. -->
-  <link rel="stylesheet" href="style.css?v=mms-v32">
+  <link rel="stylesheet" href="style.css?v=mms-v33">
   <link rel="manifest" href="manifest.json">
   <!-- VISUAL3 item 22: favicon e ícone leves, de verdade. -->
   <link rel="icon" href="favicon.ico" sizes="any">
@@ -26,6 +26,12 @@
     .tela-lancar-dia{display:block;width:100%;margin:0 0 16px;padding:17px 18px;border:none;border-radius:20px;background:linear-gradient(135deg,#ff9d00,#ff6700 58%,#ff5200);color:#fff;font-size:1.05rem;font-weight:900;cursor:pointer}
   </style>
   <meta name="theme-color" content="#ff7a18">
+  <!-- INSTALAVEL (01/01/2027): abrir em tela cheia como app
+       quando o motorista adiciona o MMS a tela inicial. -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="MMS">
 </head>
 
 <body>
@@ -54,6 +60,14 @@
         <button class="secundario" onclick="recuperarSenha()">
           🔐 Esqueci minha senha
         </button>
+      </div>
+
+      <!-- INSTALAVEL: some quando o MMS ja esta instalado. -->
+      <div class="card instalar-mms" id="instalarMmsCard">
+        <h2>📲 MMS no seu celular</h2>
+        <p>Instale o MMS na tela inicial e abra igual a um app, sem procurar o link toda vez.</p>
+        <button onclick="instalarMMS()">📲 Instalar o MMS</button>
+        <p class="instalar-mms-ajuda" id="instalarMmsAjuda" style="display:none;"></p>
       </div>
     </section>
 
@@ -657,6 +671,12 @@
   <button onclick="abrirTela('contaTela')">
   👤 Minha Conta
 </button>
+
+  <!-- INSTALAVEL: mesmo botao da tela de login, para quem ja entrou. -->
+  <button class="secundario" id="btnInstalarMmsMais" onclick="instalarMMS()">
+    📲 Instalar o MMS no celular
+  </button>
+  <p class="instalar-mms-ajuda" id="instalarMmsAjudaMais" style="display:none;"></p>
 
     <!-- LIMPEZA1: botao Sobre o MMS removido, nao fazia nada. -->
   </div>
@@ -2344,7 +2364,7 @@ Sua coleção de medalhas e pódios conquistados no MMS.
 
   <!-- ENXUGAR-FIX: Chart.js pré-carrega em segundo plano após o login;
        abrir a tela Gráfico (versão fixa, no script.js). -->
-  <script type="module" src="script.js?v=mms-v32"></script>
+  <script type="module" src="script.js?v=mms-v33"></script>
 
 </body>
 </html>

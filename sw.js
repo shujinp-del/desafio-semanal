@@ -1,12 +1,13 @@
-// ADMIN-ARRUMADO (29/12/2026): pendentes em destaque,
-// ativos recolhidos e contador some sem pendente.
-const CACHE = "mms-v32";
+// INSTALAVEL (01/01/2027): o script.js agora registra este
+// service worker, entao o navegador pode oferecer instalar
+// o MMS. Cache novo entrega os arquivos da v33 juntos.
+const CACHE = "mms-v33";
 
 const ARQUIVOS = [
   "./",
   "./index.html",
-  "./style.css?v=mms-v32",
-  "./script.js?v=mms-v32",
+  "./style.css?v=mms-v33",
+  "./script.js?v=mms-v33",
   "./manifest.json",
   "./icon-192.png",
   "./icon-512.png",
