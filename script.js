@@ -526,9 +526,11 @@ function horasDoDiaTURNOS(itens) {
   return minutos / 60;
 }
 
-// TURNOS: média de ganho por hora ponderada pelas horas.
-// Agrupa por dia: soma os ganhos do dia e usa as horas dos
-// turnos uma vez só, mesmo com Uber e 99 separados.
+// MAT6 item 3: média de ganho por hora ponderada pelas horas.
+// Agrupa por dia e usa as horas dos turnos uma vez só, mas o
+// numerador soma SÓ os lançamentos que têm horário lançado.
+// Lançamento sem horário no mesmo dia não infla mais o R$/h
+// (antes: R$ 300 em 8h + R$ 200 sem horário virava R$ 62,50/h).
 function ganhoPorHoraMedio(lancamentos) {
   const porDia = {};
   for (const item of lancamentos || []) {
@@ -541,14 +543,59 @@ function ganhoPorHoraMedio(lancamentos) {
   for (const itensDia of Object.values(porDia)) {
     const horas = horasDoDiaTURNOS(itensDia);
     if (horas) {
-      totalGanhos += itensDia.reduce(
-        (soma, item) => soma + numeroSeguro(item.valor), 0
-      );
+      totalGanhos += itensDia
+        .filter(item => turnosDoLancamentoTURNOS(item).length)
+        .reduce((soma, item) => soma + numeroSeguro(item.valor), 0);
       totalHoras += horas;
     }
   }
   if (totalHoras <= 0) return null;
   return totalGanhos / totalHoras;
+}
+
+// MAT6 item 2: duração (horas) da união de intervalos em
+// minutos, contando a virada da noite uma vez só.
+function duracaoUniaoIntervalosMAT6(intervalos) {
+  const expandidos = [];
+  for (const intervalo of intervalos || []) {
+    expandidos.push(intervalo);
+    if (intervalo.fim > 24 * 60) {
+      expandidos.push({
+        inicio: intervalo.inicio - 24 * 60,
+        fim: intervalo.fim - 24 * 60
+      });
+    }
+  }
+  expandidos.sort((a, b) => a.inicio - b.inicio);
+  let minutos = 0;
+  let atual = null;
+  for (const intervalo of expandidos) {
+    if (!atual) atual = { ...intervalo };
+    else if (intervalo.inicio <= atual.fim) {
+      atual.fim = Math.max(atual.fim, intervalo.fim);
+    } else {
+      minutos += atual.fim - atual.inicio;
+      atual = { ...intervalo };
+    }
+  }
+  if (atual) minutos += atual.fim - atual.inicio;
+  return minutos > 0 ? minutos / 60 : null;
+}
+
+// MAT6 item 2: dois conjuntos de intervalos se sobrepõem?
+// Compara também deslocando um dia, para turno da noite.
+function intervalosSobrepoemMAT6(a, b) {
+  for (const ia of a || []) {
+    for (const ib of b || []) {
+      for (const deslocamento of [-24 * 60, 0, 24 * 60]) {
+        if (
+          ib.inicio + deslocamento < ia.fim &&
+          ia.inicio < ib.fim + deslocamento
+        ) return true;
+      }
+    }
+  }
+  return false;
 }
 
 // TURNOS: linha do histórico com os turnos do lançamento.
@@ -583,7 +630,17 @@ function diasRestantesNaSemana(hoje) {
 function projecaoMesRealista(totalAtual, diasTrabalhados, diasDecorridos, diasNoMes) {
   if (!diasTrabalhados || diasTrabalhados <= 0) return 0;
   const mediaDiaria = totalAtual / diasTrabalhados;
-  const frequencia = Math.min(1, diasTrabalhados / Math.max(1, diasDecorridos));
+  // MAT6 item 5: no começo do mês a frequência observada é
+  // instável (1 dia trabalhado em 1 dia decorrido = 100% e a
+  // projeção explodia: R$ 300 no dia 1 viravam R$ 9.300).
+  // Amortecemos com um passado fictício de 14 dias a 5/7 de
+  // frequência, que perde peso conforme o mês anda. Com o
+  // mês maduro, a conta volta a ser a frequência real.
+  const pesoPassado = Math.max(0, 14 - Math.max(0, diasDecorridos));
+  const frequencia = Math.min(1,
+    (diasTrabalhados + pesoPassado * (5 / 7)) /
+    (Math.max(1, diasDecorridos) + pesoPassado)
+  );
   const diasPrevistos = Math.min(
     diasNoMes,
     Math.max(diasTrabalhados, Math.round(frequencia * diasNoMes))
@@ -1046,6 +1103,9 @@ function agruparDiasINTEL(lancamentos) {
       porDia[item.data] = {
         data: item.data,
         total: 0,
+        // MAT6 item 3: só o valor dos lançamentos com horário,
+        // para o R$/h não misturar valor sem horário.
+        totalComHorario: 0,
         corridas: 0,
         horas: null,
         inicioMinutos: null
@@ -1053,6 +1113,9 @@ function agruparDiasINTEL(lancamentos) {
     }
     const dia = porDia[item.data];
     dia.total += numeroSeguro(item.valor);
+    if (turnosDoLancamentoTURNOS(item).length) {
+      dia.totalComHorario += numeroSeguro(item.valor);
+    }
     dia.corridas += Math.max(0, Math.round(numeroSeguro(item.corridas)));
     if (!dia.itens) dia.itens = [];
     dia.itens.push(item);
@@ -1163,10 +1226,20 @@ function faltaPorDiaHoraINTEL(dados) {
   );
   const dias = restantes.dias;
   const ganhoHora = ganhoPorHoraMedio(lancamentos);
-  const porDia = falta > 0 && dias > 0 ? falta / dias : 0;
+  // MAT6 item 4: piso de 1 dia no divisor enquanto resta dia
+  // de calendário. Sem isso, domingo com probabilidade 0,25
+  // e falta de R$ 300 pedia "R$ 1.200 por dia trabalhado" —
+  // mais que a falta inteira. porDia nunca passa da falta.
+  const divisor = restantes.calendario > 0
+    ? Math.max(1, dias)
+    : dias;
+  const porDia = falta > 0 && divisor > 0
+    ? Math.min(falta, falta / divisor)
+    : 0;
   return {
     falta,
     diasEsperados: dias,
+    diasDivisor: divisor,
     diasCalendario: restantes.calendario,
     peloPadrao: restantes.peloPadrao,
     semanasObservadas: padrao.semanasObservadas,
@@ -1275,7 +1348,8 @@ function melhoresDiasHorariosINTEL(lancamentos) {
     if (dia.horas) {
       diasComHorario += 1;
       grupo.diasComHorario += 1;
-      grupo.totalComHorario += dia.total;
+      // MAT6 item 3: numerador só do valor com horário.
+      grupo.totalComHorario += numeroSeguro(dia.totalComHorario);
       grupo.horas += dia.horas;
       const horaInicio = Math.floor((dia.inicioMinutos || 0) / 60);
       const faixa =
@@ -1287,7 +1361,8 @@ function melhoresDiasHorariosINTEL(lancamentos) {
               ? faixas.tarde
               : faixas.noite;
       faixa.dias += 1;
-      faixa.total += dia.total;
+      // MAT6 item 3: idem na faixa de horário.
+      faixa.total += numeroSeguro(dia.totalComHorario);
       faixa.horas += dia.horas;
     }
   }
@@ -1326,10 +1401,14 @@ function melhoresDiasHorariosINTEL(lancamentos) {
 }
 
 // INTEL item 7: qual origem rende mais (Uber x 99 x Particular)
-// nas últimas 4 semanas: total, por corrida e por hora. Quando
-// duas origens dividem o mesmo dia e um horário só, as horas
-// são divididas na proporção do valor e o resultado é marcado
-// como aproximado — a tela avisa, sem fingir precisão.
+// nas últimas 4 semanas: total, por corrida e por hora.
+// MAT6 item 2: quando cada origem tem os próprios turnos sem
+// sobreposição, o R$/h usa as horas REAIS de cada origem
+// (antes as horas eram repartidas na proporção do valor, o
+// que forçava o mesmo R$/h para Uber e 99 no mesmo dia).
+// Turno realmente compartilhado/sobreposto vira estimativa
+// marcada, e estimativa NÃO declara origem vencedora.
+// Lançamento sem horário não entra no R$/h (item 3).
 function rendimentoOrigensINTEL(lancamentos, hoje) {
   const referencia = hoje ? new Date(hoje) : new Date();
   referencia.setHours(0, 0, 0, 0);
@@ -1345,8 +1424,11 @@ function rendimentoOrigensINTEL(lancamentos, hoje) {
       lancamentos: 0,
       dias: new Set(),
       diasComHorario: new Set(),
+      diasComHorarioReal: new Set(),
       totalComHorario: 0,
+      totalComHorarioReal: 0,
       horas: 0,
+      horasReais: 0,
       aproximado: false
     };
   }
@@ -1364,29 +1446,59 @@ function rendimentoOrigensINTEL(lancamentos, hoje) {
     grupo.dias.add(item.data);
   }
   for (const [dataTexto, itensDia] of Object.entries(porDia)) {
-    // TURNOS: horas do dia pela união dos turnos.
-    const horasDia = horasDoDiaTURNOS(itensDia);
-    if (!horasDia) continue;
-    const totalDia = itensDia.reduce(
-      (soma, item) => soma + numeroSeguro(item.valor),
-      0
-    );
-    const origensDia = new Set(itensDia.map(item => item.origem));
+    // Intervalos e valor com horário, por origem, neste dia.
+    const porOrigemDia = {};
     for (const item of itensDia) {
-      const grupo = resumo[item.origem];
-      const fracao =
-        origensDia.size > 1 && totalDia > 0
-          ? numeroSeguro(item.valor) / totalDia
-          : 1;
-      grupo.horas += horasDia * fracao;
-      grupo.totalComHorario += numeroSeguro(item.valor);
+      const turnos = turnosDoLancamentoTURNOS(item);
+      if (!turnos.length) continue;
+      if (!porOrigemDia[item.origem]) {
+        porOrigemDia[item.origem] = { intervalos: [], valor: 0 };
+      }
+      porOrigemDia[item.origem].intervalos.push(
+        ...(intervalosTurnosTURNOS(turnos) || [])
+      );
+      porOrigemDia[item.origem].valor += numeroSeguro(item.valor);
+    }
+    const origensComHorario = Object.keys(porOrigemDia);
+    if (!origensComHorario.length) continue;
+    const horasDia = horasDoDiaTURNOS(itensDia);
+    const totalComHorarioDia = origensComHorario.reduce(
+      (soma, origem) => soma + porOrigemDia[origem].valor, 0
+    );
+    for (const origem of origensComHorario) {
+      const grupo = resumo[origem];
+      const dadosOrigem = porOrigemDia[origem];
+      const sobrepoeOutra = origensComHorario.some(outra =>
+        outra !== origem &&
+        intervalosSobrepoemMAT6(
+          dadosOrigem.intervalos, porOrigemDia[outra].intervalos
+        )
+      );
       grupo.diasComHorario.add(dataTexto);
-      if (origensDia.size > 1) grupo.aproximado = true;
+      grupo.totalComHorario += dadosOrigem.valor;
+      if (!sobrepoeOutra) {
+        // Horas reais desta origem, sem dividir com ninguém.
+        const horasReais = duracaoUniaoIntervalosMAT6(dadosOrigem.intervalos);
+        if (horasReais) {
+          grupo.horasReais += horasReais;
+          grupo.horas += horasReais;
+          grupo.totalComHorarioReal += dadosOrigem.valor;
+          grupo.diasComHorarioReal.add(dataTexto);
+        }
+      } else {
+        // Turno compartilhado: estimativa proporcional, só
+        // para mostrar um número marcado — sem conclusão.
+        grupo.aproximado = true;
+        if (horasDia && totalComHorarioDia > 0) {
+          grupo.horas += horasDia * (dadosOrigem.valor / totalComHorarioDia);
+        }
+      }
     }
   }
   const lista = origens
     .map(origem => {
       const grupo = resumo[origem];
+      const temReal = grupo.horasReais > 0;
       return {
         origem,
         total: grupo.total,
@@ -1394,13 +1506,23 @@ function rendimentoOrigensINTEL(lancamentos, hoje) {
         lancamentos: grupo.lancamentos,
         dias: grupo.dias.size,
         diasComHorario: grupo.diasComHorario.size,
+        diasComHorarioReal: grupo.diasComHorarioReal.size,
         horas: grupo.horas,
+        horasReais: grupo.horasReais,
         porCorrida:
           grupo.corridas > 0 ? grupo.total / grupo.corridas : null,
-        ganhoHora:
-          grupo.horas > 0 ? grupo.totalComHorario / grupo.horas : null,
+        // Com horas reais, o R$/h é só da base real. Sem
+        // nenhuma, cai para a estimativa marcada.
+        ganhoHora: temReal
+          ? grupo.totalComHorarioReal / grupo.horasReais
+          : grupo.horas > 0
+            ? grupo.totalComHorario / grupo.horas
+            : null,
+        ganhoHoraEstimado: !temReal && grupo.horas > 0,
         aproximado: grupo.aproximado,
-        conclusivo: grupo.diasComHorario.size >= 2 && grupo.horas >= 4
+        // MAT6 item 2: conclusão só com base real suficiente.
+        conclusivo:
+          grupo.diasComHorarioReal.size >= 2 && grupo.horasReais >= 4
       };
     })
     .filter(grupo => grupo.lancamentos > 0)
@@ -1702,6 +1824,7 @@ function previsaoMesSobrouINTEL(lancamentos, gastos, hoje) {
   const ano = referencia.getFullYear();
   const diasNoMes = new Date(ano, mes + 1, 0).getDate();
   const diasDecorridos = referencia.getDate();
+  const inicioMes = new Date(ano, mes, 1);
   const diasMes = agruparDiasINTEL(lancamentos).filter(dia => {
     const data = dataLocalINTEL(dia.data);
     return data.getMonth() === mes && data.getFullYear() === ano &&
@@ -1709,16 +1832,79 @@ function previsaoMesSobrouINTEL(lancamentos, gastos, hoje) {
   });
   const faturamentoMes = diasMes.reduce((soma, dia) => soma + dia.total, 0);
   const diasTrabalhados = diasMes.length;
-  const gastosMes = (gastos || [])
+  const gastosDoMes = (gastos || []).filter(gasto => {
+    const data = gasto && dataLocalINTEL(gasto.data);
+    return data && data.getMonth() === mes &&
+      data.getFullYear() === ano && data <= referencia;
+  });
+  const gastosMes = gastosDoMes
+    .reduce((soma, gasto) => soma + numeroSeguro(gasto.valor), 0);
+
+  // MAT6 item 5: base histórica das 8 semanas antes do mês.
+  // No começo do mês, 1-2 dias extrapolados explodiam a
+  // projeção (R$ 300 no dia 1 -> R$ 9.300; pneu de R$ 1.000
+  // em 2 dias -> R$ 15.500 de gastos). Agora o ritmo do mês
+  // é misturado com o ritmo histórico, com peso crescente
+  // conforme os dias trabalhados no mês aumentam.
+  const inicioHistorico = new Date(inicioMes);
+  inicioHistorico.setDate(inicioHistorico.getDate() - 56);
+  const diasHistorico = agruparDiasINTEL(lancamentos).filter(dia => {
+    const data = dataLocalINTEL(dia.data);
+    return data >= inicioHistorico && data < inicioMes;
+  });
+  const gastosHistorico = (gastos || [])
     .filter(gasto => {
       const data = gasto && dataLocalINTEL(gasto.data);
-      return data && data.getMonth() === mes &&
-        data.getFullYear() === ano && data <= referencia;
+      return data && data >= inicioHistorico && data < inicioMes;
     })
     .reduce((soma, gasto) => soma + numeroSeguro(gasto.valor), 0);
+  const temHistorico = diasHistorico.length >= 7;
+  const faturamentoHistorico = diasHistorico
+    .reduce((soma, dia) => soma + dia.total, 0);
+  // Janela observada: do primeiro dia histórico ao fim do
+  // mês anterior, no máximo 56 dias (não conta tempo antes
+  // de o motorista começar a lançar como folga).
+  const janelaHistorica = temHistorico
+    ? Math.min(56, Math.max(7, Math.round(
+        (inicioMes - dataLocalINTEL(diasHistorico[0].data)) / 86400000
+      )))
+    : 0;
+  const frequenciaHistorica = temHistorico
+    ? Math.min(1, diasHistorico.length / janelaHistorica)
+    : null;
+  const mediaDiariaHistorica = temHistorico
+    ? faturamentoHistorico / diasHistorico.length
+    : null;
+  const gastoPorDiaHistorico = temHistorico
+    ? gastosHistorico / diasHistorico.length
+    : null;
+
   if (!diasTrabalhados || faturamentoMes <= 0) {
+    // Sem dia no mês ainda: com histórico, projeta pelo
+    // ritmo conhecido; sem histórico, declara que aprende.
+    if (temHistorico) {
+      const diasPrevistosHist = Math.max(1, Math.round(
+        frequenciaHistorica * diasNoMes
+      ));
+      const projFatHist = mediaDiariaHistorica * diasPrevistosHist;
+      const projGastosHist = Math.max(
+        gastosMes, gastoPorDiaHistorico * diasPrevistosHist
+      );
+      return {
+        semDados: false,
+        aprendendo: true,
+        faturamentoMes, gastosMes, diasTrabalhados,
+        diasPrevistos: diasPrevistosHist,
+        projecaoFaturamento: projFatHist,
+        projecaoGastos: projGastosHist,
+        projecaoSobrou: projFatHist - projGastosHist,
+        apertado: projFatHist - projGastosHist < projFatHist * 0.10,
+        confianca: "baixa"
+      };
+    }
     return {
       semDados: true,
+      aprendendo: true,
       faturamentoMes, gastosMes, diasTrabalhados,
       projecaoFaturamento: faturamentoMes,
       projecaoGastos: gastosMes,
@@ -1727,21 +1913,64 @@ function previsaoMesSobrouINTEL(lancamentos, gastos, hoje) {
       confianca: "baixa"
     };
   }
-  const projecaoFaturamento = projecaoMesRealista(
-    faturamentoMes, diasTrabalhados, diasDecorridos, diasNoMes
-  );
-  const mediaDiaria = faturamentoMes / diasTrabalhados;
-  const diasPrevistos = mediaDiaria > 0
-    ? Math.min(diasNoMes, Math.max(diasTrabalhados,
-        Math.round(projecaoFaturamento / mediaDiaria)))
-    : diasTrabalhados;
-  const gastoPorDiaTrabalhado = gastosMes / diasTrabalhados;
+
+  // Peso do mês corrente: 1 dia = 20%, 4 dias = 50%,
+  // 8 dias = 67%. Sem histórico, o amortecimento da
+  // projecaoMesRealista já segura o começo do mês.
+  const pesoMes = diasTrabalhados / (diasTrabalhados + 4);
+  const mediaDiariaMes = faturamentoMes / diasTrabalhados;
+  let projecaoFaturamento;
+  let diasPrevistos;
+  if (temHistorico) {
+    const mediaDiaria = mediaDiariaMes * pesoMes +
+      mediaDiariaHistorica * (1 - pesoMes);
+    const frequenciaMes = Math.min(1, diasTrabalhados / diasDecorridos);
+    const frequencia = frequenciaMes * pesoMes +
+      frequenciaHistorica * (1 - pesoMes);
+    diasPrevistos = Math.min(diasNoMes, Math.max(
+      diasTrabalhados, Math.round(frequencia * diasNoMes)
+    ));
+    projecaoFaturamento = Math.max(
+      faturamentoMes, mediaDiaria * diasPrevistos
+    );
+  } else {
+    projecaoFaturamento = projecaoMesRealista(
+      faturamentoMes, diasTrabalhados, diasDecorridos, diasNoMes
+    );
+    diasPrevistos = mediaDiariaMes > 0
+      ? Math.min(diasNoMes, Math.max(diasTrabalhados,
+          Math.round(projecaoFaturamento / mediaDiariaMes)))
+      : diasTrabalhados;
+  }
+
+  // MAT6 item 5: gasto único grande no começo do mês (pneu,
+  // revisão) não se repete todo dia. Se o maior gasto é
+  // mais de 40% dos gastos do mês e ainda há poucos dias,
+  // ele entra uma vez só; o resto segue pela média diária.
+  let gastoUnico = 0;
+  let gastosRecorrentesMes = gastosMes;
+  if (diasTrabalhados < 8 && gastosDoMes.length) {
+    const maiorGasto = Math.max(
+      ...gastosDoMes.map(gasto => numeroSeguro(gasto.valor))
+    );
+    if (maiorGasto > 0 && maiorGasto >= gastosMes * 0.4) {
+      gastoUnico = maiorGasto;
+      gastosRecorrentesMes = gastosMes - maiorGasto;
+    }
+  }
+  let gastoPorDiaTrabalhado = gastosRecorrentesMes / diasTrabalhados;
+  if (temHistorico) {
+    gastoPorDiaTrabalhado = gastoPorDiaTrabalhado * pesoMes +
+      gastoPorDiaHistorico * (1 - pesoMes);
+  }
   const projecaoGastos = Math.max(
-    gastosMes, gastoPorDiaTrabalhado * diasPrevistos
+    gastosMes,
+    gastoUnico + gastoPorDiaTrabalhado * diasPrevistos
   );
   const projecaoSobrou = projecaoFaturamento - projecaoGastos;
   return {
     semDados: false,
+    aprendendo: diasTrabalhados < 3 && !temHistorico,
     faturamentoMes,
     gastosMes,
     diasTrabalhados,
@@ -1871,7 +2100,10 @@ function atualizarInteligenciaHome() {
       valores += ` • ${formatarMoeda(grupo.porCorrida)}/corrida`;
     }
     if (grupo.ganhoHora !== null) {
-      valores += ` • ${formatarMoeda(grupo.ganhoHora)}/h`;
+      // MAT6 item 2: estimativa de turno compartilhado é
+      // marcada na própria linha, não vira conclusão.
+      valores += ` • ${formatarMoeda(grupo.ganhoHora)}/h` +
+        (grupo.ganhoHoraEstimado ? " (estimativa)" : "");
     }
     const vencedora =
       rendimento.melhorPorHora &&
@@ -1891,7 +2123,7 @@ function atualizarInteligenciaHome() {
   }
   if (rendimento.algumAproximado) {
     textoOrigens +=
-      '<p class="visual-intel-nota">ℹ️ Quando duas origens dividem o mesmo dia e horário, o ganho/hora é aproximado.</p>';
+      '<p class="visual-intel-nota">ℹ️ Quando duas origens dividem o mesmo horário, o ganho/hora é estimativa e não decide qual rende mais. Com turnos separados por origem, a conta usa as horas reais de cada uma.</p>';
   }
   caixaOrigens.innerHTML = textoOrigens;
   }
@@ -2792,13 +3024,14 @@ function atualizarMetaReal() {
       0
     );
 
-  let metaNecessaria =
-    meta + gastosSemana;
-
+  // MAT6 item 1 (decisão do Andre, 01/01/2027): meta é
+  // FATURAMENTO semanal desejado. Gastos NÃO somam por
+  // cima da meta em nenhum lugar; a linha de gastos do
+  // cartão é só informação.
   let faltam =
     Math.max(
       0,
-      metaNecessaria - faturamento
+      meta - faturamento
     );
 
   let hoje = new Date();
@@ -2817,8 +3050,13 @@ function atualizarMetaReal() {
   );
   let diasRestantes = restantesIntel.dias;
 
+  // MAT6 item 4: mesmo piso de 1 dia da falta por dia — o
+  // valor por dia nunca pede mais que a falta inteira.
+  let divisorMeta = restantesIntel.calendario > 0
+    ? Math.max(1, diasRestantes)
+    : diasRestantes;
   let porDia =
-    diasRestantes > 0 ? faltam / diasRestantes : 0;
+    divisorMeta > 0 ? Math.min(faltam, faltam / divisorMeta) : 0;
 
   document.getElementById(
     "metaRealDesejada"
@@ -2831,9 +3069,9 @@ function atualizarMetaReal() {
     formatarMoeda(gastosSemana);
 
   document.getElementById(
-    "metaRealNecessaria"
+    "metaRealFaturamento"
   ).innerText =
-    formatarMoeda(metaNecessaria);
+    formatarMoeda(faturamento);
 
   document.getElementById(
     "metaRealFaltam"
@@ -2852,7 +3090,7 @@ function atualizarMetaReal() {
 
   if (faltam <= 0) {
     status.innerText =
-      "🏆 Meta real alcançada!";
+      "🏆 Meta de faturamento alcançada!";
   } else {
     status.innerText = restantesIntel.peloPadrao
       ? `🚖 Nos seus dias normais de trabalho até domingo, são cerca de ${formatarMoeda(porDia)} por dia trabalhado.`
@@ -3988,27 +4226,20 @@ let tendenciaEl =
   anteriorEl.innerText =
     formatarMoeda(totalAnterior);
 
-  let emoji =
-    tendencia >= 0
-      ? "🔥"
-      : "📉";
-
-  let sinal =
-    tendencia >= 0
-      ? "+"
-      : "";
-
-  tendenciaEl.innerHTML =
-`${emoji} ${sinal}${tendencia.toFixed(1)}%`;
-
-if(tendencia>=0){
-
-tendenciaEl.style.background="#0c9d58";
-
-}else{
-
-tendenciaEl.style.background="#d32f2f";
-}
+  // MAT6 item 5: nos primeiros 7 dias a tendência % contra
+  // o mês anterior inteiro exagera; mostra que ainda é cedo
+  // em vez de um percentual que assusta ou ilude.
+  if (hoje.getDate() < 8 || totalAnterior <= 0) {
+    tendenciaEl.innerHTML = "🌱 ainda cedo no mês";
+    tendenciaEl.style.background = "#555";
+  } else {
+    let emoji = tendencia >= 0 ? "🔥" : "📉";
+    let sinal = tendencia >= 0 ? "+" : "";
+    tendenciaEl.innerHTML =
+      `${emoji} ${sinal}${tendencia.toFixed(1)}%`;
+    tendenciaEl.style.background =
+      tendencia >= 0 ? "#0c9d58" : "#d32f2f";
+  }
 
 }
 function atualizarRecordes() {
@@ -4196,7 +4427,7 @@ function obterInsightMeta(
       titulo: `🏆 Meta semanal atingida!\n${formatarMoeda(totalSemana)}`,
       linha1: "Excelente trabalho!",
       linha2:
-        `Você já superou sua meta real em ` +
+        `Você já superou sua meta de faturamento em ` +
         `${formatarMoeda(totalSemana - metaReal)}.`,
       classe: "assistente-verde"
     };
@@ -4232,7 +4463,7 @@ if (diferencaProjecao >= 0) {
       prioridade: 85,
       titulo: `🎯 Você está muito perto!\n${formatarMoeda(projecaoFinal)}`,
       linha1: mostraFaltaIntel
-        ? "Sua projeção está pertinho da meta real da semana."
+        ? "Sua projeção está pertinho da meta de faturamento da semana."
         : `Faltam ${formatarMoeda(faltaAtual)} para atingir sua meta.`,
       linha2: mostraFaltaIntel
         ? "Veja abaixo quanto falta por dia trabalhado."
@@ -4247,7 +4478,7 @@ if (diferencaProjecao >= 0) {
     prioridade: 90,
     titulo: `📉 Vamos recuperar o ritmo\n${formatarMoeda(projecaoFinal)}`,
     linha1: mostraFaltaIntel
-      ? "Sua projeção está abaixo da meta real da semana."
+      ? "Sua projeção está abaixo da meta de faturamento da semana."
       : `Ainda faltam ${formatarMoeda(faltaAtual)} para sua meta.`,
     linha2: mostraFaltaIntel
       ? "Veja abaixo quanto falta por dia trabalhado."
@@ -4910,22 +5141,9 @@ function atualizarAssistenteMMS() {
       0
     );
 
-  let gastosSemana =
-    gastosFirebase
-      .filter(item =>
-        (
-          item.uid === usuarioAtual.uid ||
-          item.email === usuarioAtual.email
-        ) &&
-        estaNaSemanaAtual(item.data)
-      )
-      .reduce(
-        (soma, item) => soma + Number(item.valor || 0),
-        0
-      );
-
-  let metaReal =
-    meta + gastosSemana;
+  // MAT6 item 1: meta é faturamento; gastos da semana não
+  // somam por cima da meta também no Assistente.
+  let metaReal = meta;
 
   let diasTrabalhados =
     new Set(minhasSemana.map(item => item.data)).size;
@@ -5003,12 +5221,11 @@ let necessarioPorDia = faltaIntel.porDia;
       );
     }
     if (meta > 0 && faltaParaMeta > 0 && faltaIntel.diasEsperados > 0) {
-      // VISUAL-FIX: única explicação da falta no cartão,
-      // rotulada como meta real (meta + gastos da semana)
-      // para não confundir com a meta sozinha.
+      // MAT6 item 1: única explicação da falta no cartão,
+      // rotulada como meta de faturamento (sem somar gastos).
       let linhaFalta = faltaIntel.peloPadrao
-        ? `🎯 Faltam <strong class="visual-valor">${formatarMoeda(faltaParaMeta)}</strong> para a meta real (meta + gastos da semana): cerca de <strong class="visual-valor">${formatarMoeda(faltaIntel.porDia)}</strong> por dia trabalhado nos seus dias normais até domingo`
-        : `🎯 Faltam <strong class="visual-valor">${formatarMoeda(faltaParaMeta)}</strong> para a meta real (meta + gastos da semana): cerca de <strong class="visual-valor">${formatarMoeda(faltaIntel.porDia)}</strong> por dia até domingo (ainda estou aprendendo seu padrão)`;
+        ? `🎯 Faltam <strong class="visual-valor">${formatarMoeda(faltaParaMeta)}</strong> para a meta de faturamento da semana: cerca de <strong class="visual-valor">${formatarMoeda(faltaIntel.porDia)}</strong> por dia trabalhado nos seus dias normais até domingo`
+        : `🎯 Faltam <strong class="visual-valor">${formatarMoeda(faltaParaMeta)}</strong> para a meta de faturamento da semana: cerca de <strong class="visual-valor">${formatarMoeda(faltaIntel.porDia)}</strong> por dia até domingo (ainda estou aprendendo seu padrão)`;
       if (faltaIntel.horasPorDia !== null) {
         linhaFalta +=
           `, umas ${faltaIntel.horasPorDia.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}h por dia no seu ritmo de <strong class="visual-valor">${formatarMoeda(faltaIntel.ganhoHora)}/h</strong>`;
@@ -5293,8 +5510,7 @@ function gerarInsightAssistente(dados) {
   }
 
   // VISUAL-FIX: a faixa não repete mais a falta da meta
-  // (usava a meta sozinha, valor diferente da meta real
-  // explicada abaixo, e confundia) nem a projeção (já
+  // (já explicada abaixo) nem a projeção (já
   // aparece nos cenários). Sem insight de ranking, a
   // faixa some em vez de mostrar texto genérico.
   return "";
@@ -8590,14 +8806,26 @@ function atualizarMetaInteligente() {
     mediaDiariaGastos * 7;
    
 
-  let metaConservadora =
-    mediaSemanalGanhos + mediaSemanalGastos;
+  // MAT6 item 1 (decisão do Andre, 01/01/2027): meta é
+  // FATURAMENTO semanal desejado, não sobra. A sugestão
+  // parte do faturamento médio semanal dos últimos 30
+  // dias: conservadora = média, recomendada +10%,
+  // desafio +20%. Gastos NÃO entram na conta da meta
+  // (antes a sugestão somava gastos e a meta real somava
+  // de novo, contando duas vezes). Exemplo da conferida:
+  // faturamento médio R$ 1.400/semana -> conservadora
+  // R$ 1.400, recomendada R$ 1.540, desafio R$ 1.680.
+  let faturamentoSemanalMedio =
+    Math.max(0, mediaSemanalGanhos);
 
-  let metaRecomendada =
-    (mediaSemanalGanhos * 1.10) + mediaSemanalGastos;
+  let sobraSemanalMedia =
+    Math.max(0, mediaSemanalGanhos - mediaSemanalGastos);
 
-  let metaDesafio =
-    (mediaSemanalGanhos * 1.20) + mediaSemanalGastos;
+  let metaConservadora = faturamentoSemanalMedio;
+
+  let metaRecomendada = faturamentoSemanalMedio * 1.10;
+
+  let metaDesafio = faturamentoSemanalMedio * 1.20;
 
   metaConservadoraAtual =
     Math.round(metaConservadora);
@@ -8609,18 +8837,19 @@ function atualizarMetaInteligente() {
     Math.round(metaDesafio);
 
   valorEl.innerText =
-    "Escolha sua meta real:";
+    "Escolha sua meta de faturamento:";
 
-  // G3: texto reflete a nova base de 30 dias.
+  // MAT6 item 1: texto deixa claro que a meta é faturamento
+  // e que os gastos não são somados por cima dela.
   textoEl.innerHTML =
-  `Baseada nos últimos 30 dias de ganhos e gastos.`;
+  `Meta é o faturamento que você quer fazer na semana, pela sua média dos últimos 30 dias. Os gastos não são somados por cima da meta.`;
 
 let gastosInfo =
   document.getElementById("metaGastosConsiderados");
 
 if (gastosInfo) {
   gastosInfo.innerText =
-    `💸 Gastos considerados: ${formatarMoeda(mediaSemanalGastos)}`;
+    `💸 Seu faturamento médio semanal: ${formatarMoeda(faturamentoSemanalMedio)} (gastos médios de ${formatarMoeda(mediaSemanalGastos)} por semana ficam fora da meta; sobra média de ${formatarMoeda(sobraSemanalMedia)})`;
 }
 
   let metaConservadoraCard =
@@ -11022,7 +11251,8 @@ function calcularCustoPorKm(gastosPeriodo, totalGastosPeriodo) {
     .map(gasto => ({
       kmPainel: numeroOpcionalPositivo(gasto.kmPainel),
       litros: numeroOpcionalPositivo(gasto.litros),
-      valor: numeroSeguro(gasto.valor)
+      valor: numeroSeguro(gasto.valor),
+      data: gasto.data || null
     }))
     .sort((a, b) => a.kmPainel - b.kmPainel);
 
@@ -11041,15 +11271,56 @@ function calcularCustoPorKm(gastosPeriodo, totalGastosPeriodo) {
   }
 
   const temKm = kmRodados > 0;
+  const consumoBruto =
+    temKm && litrosConsumidos > 0 ? kmRodados / litrosConsumidos : null;
+  // MAT6 item 6: consumo fora da faixa plausível (km do
+  // painel digitado errado, ex.: 10.000 -> 100.000 gerando
+  // 4.500 km/l) não vira número na tela: vira aviso para
+  // conferir o km. O método estimativo não muda.
+  const consumoPlausivel =
+    consumoBruto !== null && consumoBruto >= 3 && consumoBruto <= 30;
+  const avisoConsumo = consumoBruto !== null && !consumoPlausivel;
+
+  // MAT6 item 6: custo total/km só com base mínima de km e
+  // só com os gastos do período dos trechos medidos (entre o
+  // primeiro e o último abastecimento com km), não todos os
+  // gastos do mês divididos por um trecho curto de 100 km.
+  const KM_MINIMO_CUSTO_TOTAL = 300;
+  let totalGastosBase = numeroSeguro(totalGastosPeriodo);
+  const datasAbastecimentos = abastecimentos
+    .map(abastecimento => abastecimento.data)
+    .filter(Boolean)
+    .sort();
+  if (datasAbastecimentos.length >= 2) {
+    const primeiraData = datasAbastecimentos[0];
+    const ultimaData =
+      datasAbastecimentos[datasAbastecimentos.length - 1];
+    totalGastosBase = (gastosPeriodo || [])
+      .filter(gasto =>
+        gasto && gasto.data &&
+        gasto.data >= primeiraData && gasto.data <= ultimaData
+      )
+      .reduce((soma, gasto) => soma + numeroSeguro(gasto.valor), 0);
+  }
+  const baseSuficienteCustoTotal =
+    temKm && kmRodados >= KM_MINIMO_CUSTO_TOTAL && consumoPlausivel;
+
   return {
     kmRodados,
     litrosConsumidos,
     valorCombustivel,
-    consumoKmPorLitro:
-      temKm && litrosConsumidos > 0 ? kmRodados / litrosConsumidos : null,
-    custoCombustivelPorKm: temKm ? valorCombustivel / kmRodados : null,
-    custoTotalPorKm:
-      temKm ? numeroSeguro(totalGastosPeriodo) / kmRodados : null
+    consumoKmPorLitro: consumoPlausivel ? consumoBruto : null,
+    consumoBrutoKmPorLitro: consumoBruto,
+    avisoConsumo,
+    custoCombustivelPorKm:
+      temKm && consumoPlausivel ? valorCombustivel / kmRodados : null,
+    custoTotalPorKm: baseSuficienteCustoTotal
+      ? totalGastosBase / kmRodados
+      : null,
+    totalGastosBase,
+    kmMinimoCustoTotal: KM_MINIMO_CUSTO_TOTAL,
+    baseInsuficienteCustoTotal:
+      temKm && consumoPlausivel && kmRodados < KM_MINIMO_CUSTO_TOTAL
   };
 }
 
@@ -14908,12 +15179,27 @@ insightEconomia.innerHTML =
     document.getElementById("conteudoCombustivelCustoKm");
   if (conteudoCombustivelCustoKm) {
     let custoPorKm = calcularCustoPorKm(gastosFiltrados, totalGastos);
-    if (
+    if (custoPorKm.avisoConsumo) {
+      // MAT6 item 6: km implausível vira aviso, não número.
+      conteudoCombustivelCustoKm.innerText =
+        "⚠️ O consumo calculado ficou fora do normal (" +
+        custoPorKm.consumoBrutoKmPorLitro.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) +
+        " km/l). Confira o km do painel lançado nos abastecimentos para ver o custo por km certinho.";
+    } else if (
       custoPorKm.kmRodados > 0 &&
       custoPorKm.consumoKmPorLitro !== null &&
-      custoPorKm.custoCombustivelPorKm !== null &&
-      custoPorKm.custoTotalPorKm !== null
+      custoPorKm.custoCombustivelPorKm !== null
     ) {
+      // MAT6 item 6: custo total só com base mínima de km;
+      // abaixo disso, mostra quanto falta de base.
+      const linhaCustoTotal = custoPorKm.custoTotalPorKm !== null
+        ? `
+        <div class="custo-km-linha">
+          <span>💰 Custo total por km</span>
+          <strong>${formatarMoeda(custoPorKm.custoTotalPorKm)}/km</strong>
+        </div>`
+        : `
+        <small>💰 Custo total por km aparece com pelo menos ${custoPorKm.kmMinimoCustoTotal} km medidos entre abastecimentos (base atual: ${custoPorKm.kmRodados.toLocaleString("pt-BR")} km), para um trecho curto não distorcer a conta.</small>`;
       conteudoCombustivelCustoKm.innerHTML = `
         <div class="custo-km-linha">
           <span>🛣️ Consumo médio</span>
@@ -14922,11 +15208,7 @@ insightEconomia.innerHTML =
         <div class="custo-km-linha">
           <span>⛽ Custo de combustível por km</span>
           <strong>${formatarMoeda(custoPorKm.custoCombustivelPorKm)}/km</strong>
-        </div>
-        <div class="custo-km-linha">
-          <span>💰 Custo total por km</span>
-          <strong>${formatarMoeda(custoPorKm.custoTotalPorKm)}/km</strong>
-        </div>
+        </div>${linhaCustoTotal}
         <small>Base: ${custoPorKm.kmRodados.toLocaleString("pt-BR")} km rodados entre abastecimentos com litros e km informados.</small>
       `;
     } else {
@@ -15044,7 +15326,11 @@ if (caixaPrevisaoMes) {
         `faturamento perto de <strong class="visual-valor">${formatarMoeda(previsaoMes.projecaoFaturamento)}</strong>, ` +
         `gastos perto de <strong class="visual-valor">${formatarMoeda(previsaoMes.projecaoGastos)}</strong> e ` +
         `<strong class="visual-valor">sobrou perto de ${formatarMoeda(previsaoMes.projecaoSobrou)}</strong> ` +
-        `(confiança ${previsaoMes.confianca}, ${previsaoMes.diasTrabalhados} dia(s) trabalhado(s) até aqui).` +
+        `(confiança ${previsaoMes.confianca}, ${previsaoMes.diasTrabalhados} dia(s) trabalhado(s) até aqui` +
+        (previsaoMes.aprendendo
+          ? "; começo de mês, projeção segurada pelo seu histórico"
+          : "") +
+        `).` +
         (previsaoMes.apertado
           ? " ⚠️ Nesse ritmo o mês tende a fechar apertado; vale olhar os gastos com calma."
           : "") +

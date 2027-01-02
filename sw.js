@@ -1,13 +1,13 @@
 // INSTALAVEL (01/01/2027): o script.js agora registra este
 // service worker, entao o navegador pode oferecer instalar
 // o MMS. Cache novo entrega os arquivos da v33 juntos.
-const CACHE = "mms-v33";
+const CACHE = "mms-v34";
 
 const ARQUIVOS = [
   "./",
   "./index.html",
-  "./style.css?v=mms-v33",
-  "./script.js?v=mms-v33",
+  "./style.css?v=mms-v34",
+  "./script.js?v=mms-v34",
   "./manifest.json",
   "./icon-192.png",
   "./icon-512.png",
