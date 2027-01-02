@@ -1008,9 +1008,10 @@ function montarDocumentosMigracaoCOMPARACAO(usuarios, corridas, docsExistentes, 
   for (const usuario of listaUsuarios) {
     if (!usuario || !usuario.id) continue;
     const uid = String(usuario.id);
-    // Só quem já era motorista de verdade entra: pendente ou
-    // bloqueado não aparecia na comparação antiga como ativo.
-    if (usuario.status !== "ativo" && usuario.status !== "admin") continue;
+    // CADASTRO-DIRETO (02/01/2027): sem aprovação manual,
+    // pendente antigo também é motorista de verdade e entra
+    // na comparação; só bloqueado fica fora.
+    if (usuario.status === "bloqueado") continue;
     // COMPARACAO-FIX3: existente completo não sobrescreve;
     // existente sem os totais por dia é remontado uma vez.
     if (existentes.has(uid) && !semDias.has(uid)) continue;
@@ -2251,18 +2252,20 @@ async function cadastrar() {
       senha
     );
 
+    // CADASTRO-DIRETO (02/01/2027): conta nova nasce ativa,
+    // sem aguardar aprovação do admin.
     await setDoc(
       doc(db, "usuarios", credencial.user.uid),
       {
         email,
-        status: "pendente",
+        status: "ativo",
         papel: "motorista",
         metaSemanal: 0,
         criadoEm: serverTimestamp()
       }
     );
 
-    alert("Conta criada! Aguarde aprovação.");
+    alert("Conta criada! Você já pode usar o MMS.");
   } catch (erro) {
     alert(erro.message);
   }
@@ -2332,9 +2335,10 @@ onAuthStateChanged(auth, async usuario => {
   let usuarioSnap = await getDoc(usuarioRef);
 
   if (!usuarioSnap.exists()) {
+    // CADASTRO-DIRETO: ficha faltante também nasce ativa.
     await setDoc(usuarioRef, {
       email: usuario.email,
-      status: "pendente",
+      status: "ativo",
       papel: "motorista",
       metaSemanal: 0,
       criadoEm: serverTimestamp()
@@ -2342,7 +2346,7 @@ onAuthStateChanged(auth, async usuario => {
 
     dadosUsuario = {
       email: usuario.email,
-      status: "pendente",
+      status: "ativo",
       papel: "motorista",
       metaSemanal: 0
     };
@@ -2350,9 +2354,12 @@ onAuthStateChanged(auth, async usuario => {
     dadosUsuario = usuarioSnap.data();
   }
 
+  // CADASTRO-DIRETO: pendente antigo entra direto também;
+  // só bloqueado (ou status desconhecido) fica na tela de login.
   if (
     dadosUsuario.status !== "ativo" &&
-    dadosUsuario.status !== "admin"
+    dadosUsuario.status !== "admin" &&
+    dadosUsuario.status !== "pendente"
   ) {
     if (menu) {
       menu.style.display = "none";
@@ -2360,7 +2367,11 @@ onAuthStateChanged(auth, async usuario => {
 
     aplicarPrivacidadeMenus();
 
-    mostrarStatusLogin("⏳ Sua conta está aguardando aprovação.");
+    mostrarStatusLogin(
+      dadosUsuario.status === "bloqueado"
+        ? "🚫 Sua conta está bloqueada. Fale com o administrador."
+        : "⚠️ Não consegui liberar sua conta. Fale com o administrador."
+    );
 
     abrirTela("loginTela");
 
@@ -2681,10 +2692,11 @@ async function adicionar() {
     !dadosUsuario ||
     (
       dadosUsuario.status !== "ativo" &&
-      dadosUsuario.status !== "admin"
+      dadosUsuario.status !== "admin" &&
+      dadosUsuario.status !== "pendente"
     )
   ) {
-    alert("Sua conta ainda não foi aprovada");
+    alert("Sua conta está bloqueada. Fale com o administrador.");
     return;
   }
 
@@ -3195,36 +3207,24 @@ function atualizarPiorDia() {
 
 // LIMPEZA1 (29/12/2026): atualizarFechamentoMensal removida, sem nenhuma chamada.
 async function atualizarAdmin() {
-  // ADMIN-ARRUMADO (29/12/2026): pendentes primeiro e em
-  // destaque com Aprovar; quem já está ativo fica recolhido
-  // em "Motoristas ativos", sem botão Aprovar e com as ações
-  // perigosas dentro de "Gerenciar". Sem pendente, o
-  // contador do Mais some e o painel diz que ninguém aguarda.
+  // CADASTRO-DIRETO (02/01/2027): ninguém aguarda aprovação.
+  // Conta antiga ainda "pendente" vira "ativo" sozinha ao
+  // abrir este painel (admin pode gravar), sem botão para o
+  // Andre apertar. Ativos recolhidos, ações perigosas em
+  // "Gerenciar" (bloquear continua lá), contador some.
   let lista = document.getElementById("listaAdminUsuarios");
   let resumo = document.getElementById("resumoAdminPendentes");
   let contador = document.getElementById("contadorAdminPendentes");
 
-  function mostrarContadorAdmin(totalPendentes) {
+  function mostrarContadorAdmin() {
     if (contador) {
-      if (totalPendentes > 0) {
-        contador.textContent =
-          "⏳ " + totalPendentes +
-          (totalPendentes === 1
-            ? " aguardando aprovação"
-            : " aguardando aprovação");
-        contador.style.display = "inline-block";
-      } else {
-        contador.textContent = "";
-        contador.style.display = "none";
-      }
+      contador.textContent = "";
+      contador.style.display = "none";
     }
     if (resumo) {
-      resumo.textContent = totalPendentes > 0
-        ? "⏳ " + totalPendentes +
-          (totalPendentes === 1
-            ? " motorista aguardando aprovação."
-            : " motoristas aguardando aprovação.")
-        : "✅ Ninguém aguardando aprovação.";
+      resumo.textContent =
+        "✅ Cadastro direto: ninguém precisa de aprovação. " +
+        "Bloquear continua em Gerenciar.";
     }
   }
 
@@ -3232,7 +3232,7 @@ async function atualizarAdmin() {
 
   if (!usuarioEhAdmin()) {
     lista.innerHTML = "<li>Acesso restrito.</li>";
-    mostrarContadorAdmin(0);
+    mostrarContadorAdmin();
     return;
   }
 
@@ -3246,13 +3246,34 @@ async function atualizarAdmin() {
       usuarios.push({ id: docSnap.id, ...docSnap.data() });
     });
 
-    let pendentes = usuarios.filter(u => u.status === "pendente");
-    let ativos = usuarios.filter(u => u.status === "ativo");
+    // CADASTRO-DIRETO: limpa pendência antiga sem trabalho
+    // manual. Falha numa conta não trava a lista inteira;
+    // ela continua entrando no app como pendente liberado.
+    for (let usuario of usuarios) {
+      if (usuario.status === "pendente") {
+        try {
+          await updateDoc(
+            doc(db, "usuarios", usuario.id),
+            { status: "ativo" }
+          );
+          usuario.status = "ativo";
+        } catch (erro) {
+          console.warn(
+            "CADASTRO-DIRETO: não ativou conta antiga:",
+            usuario.id, erro
+          );
+        }
+      }
+    }
+
+    let ativos = usuarios.filter(
+      u => u.status === "ativo" || u.status === "pendente"
+    );
     let outros = usuarios.filter(
       u => u.status !== "pendente" && u.status !== "ativo"
     );
 
-    mostrarContadorAdmin(pendentes.length);
+    mostrarContadorAdmin();
 
     if (!usuarios.length) {
       lista.innerHTML = "<li>Nenhum usuário cadastrado.</li>";
@@ -3293,20 +3314,6 @@ async function atualizarAdmin() {
     }
 
     let html = "";
-
-    if (pendentes.length) {
-      html += `
-        <li class="admin-grupo-titulo">⏳ Aguardando aprovação (${pendentes.length})</li>`;
-      pendentes.forEach(usuario => {
-        let id = escaparHtmlGRAFICO2(usuario.id);
-        html += `
-        <li class="admin-usuario-pendente">
-          ${dadosUsuarioAdmin(usuario)}
-          <button onclick="aprovarUsuario('${id}')">✅ Aprovar</button>
-          ${acoesGerenciarAdmin(usuario)}
-        </li>`;
-      });
-    }
 
     if (ativos.length) {
       html += `
@@ -3352,7 +3359,7 @@ async function atualizarAdmin() {
   } catch (erro) {
     console.error("ADMIN-FIX: falha ao listar usuários", erro);
     if (resumo) {
-      resumo.textContent = "⚠️ Não consegui conferir quem aguarda aprovação.";
+      resumo.textContent = "⚠️ Não consegui carregar os usuários.";
     }
     lista.innerHTML =
       "<li>⚠️ Não consegui carregar os usuários. " +
@@ -3377,7 +3384,7 @@ async function removerAdmin(id) {
 async function aprovarUsuario(id) {
   await updateDoc(doc(db, "usuarios", id), { status: "ativo" });
 
-  alert("Usuário aprovado!");
+  alert("Usuário reativado!");
 
   atualizarAdmin();
   atualizarRankingMetas();
@@ -10730,7 +10737,7 @@ function desenharAdicionarGrupoGRUPOS() {
   }
   if (subtitulo) {
     subtitulo.textContent =
-      "Motoristas já aprovados no MMS • grupo " + grupoAtualGRUPOS.nome;
+      "Motoristas do MMS • grupo " + grupoAtualGRUPOS.nome;
   }
   const busca = document.getElementById("buscaAdicionarGrupo")?.value || "";
   const chaveAtual = chaveSemanaSEG(chaveDataLocal(new Date()));
@@ -10741,8 +10748,8 @@ function desenharAdicionarGrupoGRUPOS() {
   if (!motoristas.length) {
     lista.innerHTML = busca
       ? "<p>Nenhum motorista encontrado com esse nome.</p>"
-      : "<p>Nenhum motorista aprovado apareceu ainda. " +
-        "Quem foi aprovado entra na lista ao abrir o MMS.</p>";
+      : "<p>Nenhum motorista apareceu ainda. " +
+        "Quem criar conta entra na lista ao abrir o MMS.</p>";
     return;
   }
   lista.innerHTML = motoristas.map(item => {
